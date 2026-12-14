@@ -8,7 +8,7 @@ import Layout from '../../layouts/Layout.astro';
   <div class="card">
     <h2 style="margin-top: 0;">1. 触发构建 <code>POST /api/v1/builds</code></h2>
     <p><code>source</code> 必填（<code>zgs</code> / <code>zss</code> / <code>kss</code> / <code>all</code>），<code>package</code> 不允许带 <code>#ref</code> 片段（构建 ref 由源仓库的 <code>Software.list</code> 控制）。</p>
-    <pre><code>curl -X POST https://dash.zitzhen.cn/api/v1/builds \
+    <pre is:raw><code>curl -X POST https://dash.zitzhen.cn/api/v1/builds \
   -H "Authorization: Bearer $PACKAGES_DASH_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"source":"all","package":"https://github.com/zitzhen/patchsplit"}'</code></pre>
