@@ -1,0 +1,76 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "packages-dash",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+
+  "observability": {
+    "enabled": true
+  },
+
+  // Workers Cache stays disabled so static Astro assets served via the
+  // asset store do not consume Workers request quota on the Free plan.
+  "cache": {
+    "enabled": false
+  },
+
+  // Static Astro site plus API on one hostname. Keep run_worker_first narrow
+  // so only /api/* invokes the Worker.
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "404-page",
+    "run_worker_first": [
+      "/api/*"
+    ]
+  },
+
+  "vars": {
+    "DASH_ORIGIN": "https://dash.zitzhen.cn",
+    "DASH_REPO": "zitzhen/packages-dash",
+    "DASH_WORKFLOW_FILE": "publish-source.yml",
+    "DASH_WORKFLOW_REF": "main",
+    "DEFAULT_HOURLY_LIMIT": "5",
+    "MAX_BATCH_SIZE": "10",
+    "API_KEY_TTL_DAYS": "90",
+    "URGENT_URGENCIES": "emergency,critical,high",
+    "ADMIN_LOGINS": "Iamliuxiaozhen"
+  },
+
+  // Secrets are configured with `wrangler secret put`:
+  //   GITHUB_OAUTH_CLIENT_ID
+  //   GITHUB_OAUTH_CLIENT_SECRET
+  //   GITHUB_APP_ID
+  //   GITHUB_APP_INSTALLATION_ID
+  //   GITHUB_APP_PRIVATE_KEY
+  //   GITHUB_WEBHOOK_SECRET
+  //   SESSION_SECRET
+
+  "triggers": {
+    "crons": ["*/1 * * * *"]
+  },
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "packages-dash",
+      "database_id": "REPLACE_WITH_D1_DATABASE_ID",
+      "migrations_dir": "migrations"
+    }
+  ],
+
+  "kv_namespaces": [
+    {
+      "binding": "KV",
+      "id": "REPLACE_WITH_KV_NAMESPACE_ID"
+    }
+  ],
+
+  "routes": [
+    {
+      "pattern": "dash.zitzhen.cn",
+      "custom_domain": true
+    }
+  ]
+}
