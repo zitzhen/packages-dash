@@ -1,0 +1,40 @@
+{
+  "sources": [
+    {
+      "id": "zgs",
+      "label": "ZGS",
+      "description": "ZGS APT packages",
+      "origin": "ZIT Studio",
+      "aptUrl": "https://apt.zitzhen.cn",
+      "gpgKeyId": "00FEFC3098FD95D5D83183E9B7E28BD3F2E434EF",
+      "sourceRepo": "zitzhen/ZGS",
+      "softwareListUrl": "https://raw.githubusercontent.com/zitzhen/ZGS/main/Software.list",
+      "logRepo": "zitzhen/ZGS-build-log",
+      "secretPrefix": "ZGS"
+    },
+    {
+      "id": "zss",
+      "label": "zhento-Software-Source",
+      "description": "zhento-Software-Source packages",
+      "origin": "ZIT Studio",
+      "aptUrl": "https://apt.zhento.zitzhen.cn",
+      "gpgKeyId": "3B310141DFDBDE77A802C0627DFBD414F81DC0BB",
+      "sourceRepo": "zitzhen/zhento-Software-Source",
+      "softwareListUrl": "https://raw.githubusercontent.com/zitzhen/zhento-Software-Source/main/Software.list",
+      "logRepo": "zitzhen/ZSS-build-History",
+      "secretPrefix": "ZSS"
+    },
+    {
+      "id": "kss",
+      "label": "KzhenTo",
+      "description": "KzhenTo Software Source packages",
+      "origin": "ZIT Studio",
+      "aptUrl": "https://apt.kzhento.zitzhen.cn",
+      "gpgKeyId": "36A6C7EDED83B296BBBC34F874F53477AD7D8AE5",
+      "sourceRepo": "zitzhen/kzhento-Software-Source",
+      "softwareListUrl": "https://raw.githubusercontent.com/zitzhen/kzhento-Software-Source/main/Software.list",
+      "logRepo": "zitzhen/KSS-build-History",
+      "secretPrefix": "KSS"
+    }
+  ]
+}
