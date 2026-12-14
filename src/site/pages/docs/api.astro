@@ -1,0 +1,41 @@
+---
+import Layout from '../../layouts/Layout.astro';
+---
+<Layout title="API 文档">
+  <h1>packages-dash API 文档</h1>
+  <p class="muted">所有构建接口均使用 <code>Authorization: Bearer pd_live_...</code> 认证。</p>
+
+  <div class="card">
+    <h2 style="margin-top: 0;">1. 触发构建 <code>POST /api/v1/builds</code></h2>
+    <p><code>source</code> 必填（<code>zgs</code> / <code>zss</code> / <code>kss</code> / <code>all</code>），<code>package</code> 不允许带 <code>#ref</code> 片段（构建 ref 由源仓库的 <code>Software.list</code> 控制）。</p>
+    <pre><code>curl -X POST https://dash.zitzhen.cn/api/v1/builds \
+  -H "Authorization: Bearer $PACKAGES_DASH_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"source":"all","package":"https://github.com/zitzhen/patchsplit"}'</code></pre>
+    <ul>
+      <li><code>202 Accepted</code>：已入队（空闲源会立刻合并派发）。</li>
+      <li><code>409 build_in_progress</code>：同包同源仍在构建或排队中。</li>
+      <li><code>429 quota_exceeded</code>：本小时 5 次配额已满，且 <code>debian/changelog</code> 的 <code>urgency</code> 非 <code>emergency</code> / <code>critical</code> / <code>high</code>。</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h2 style="margin-top: 0;">2. 主动停止构建 <code>POST /api/v1/builds/:id/stop</code></h2>
+    <pre><code>curl -X POST https://dash.zitzhen.cn/api/v1/builds/req_xxxxxxxx/stop \
+  -H "Authorization: Bearer $PACKAGES_DASH_TOKEN"</code></pre>
+    <ul>
+      <li>仍在排队（<code>waiting</code>）：直接取消并退还配额。</li>
+      <li><code>Build</code> job 仍在运行：标记丢弃，发布阶段剔除其 <code>.deb</code>（不进 APT 索引与 Release），保留构建日志。</li>
+      <li><code>Build</code> job 已完成或已进入发布：返回 <code>409 too_late_to_stop</code>。</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h2 style="margin-top: 0;">3. 查询状态与配额</h2>
+    <pre><code># 我的身份与项目配额
+curl -H "Authorization: Bearer $PACKAGES_DASH_TOKEN" https://dash.zitzhen.cn/api/v1/me
+
+# 查询单次构建或 intent
+curl -H "Authorization: Bearer $PACKAGES_DASH_TOKEN" https://dash.zitzhen.cn/api/v1/builds/int_xxxxxxxx</code></pre>
+  </div>
+</Layout>

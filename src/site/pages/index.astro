@@ -1,0 +1,95 @@
+---
+import Layout from '../layouts/Layout.astro';
+---
+<Layout title="总览">
+  <h1>APT 软件源构建总览</h1>
+  <p class="muted">实时展示 ZGS、ZSS、KSS 三个软件源的构建批次与排队队列。</p>
+
+  <div id="sources-grid" class="grid">
+    <div class="card muted">正在加载软件源状态...</div>
+  </div>
+
+  <div class="card" style="margin-top: 24px;">
+    <div class="row" style="justify-content: space-between; margin-bottom: 12px;">
+      <h2 style="margin: 0; font-size: 1.1rem;">已收录软件包</h2>
+      <select id="source-filter" aria-label="按软件源筛选">
+        <option value="all">全部源 (all)</option>
+        <option value="zgs">ZGS</option>
+        <option value="zss">ZSS</option>
+        <option value="kss">KSS</option>
+      </select>
+    </div>
+    <table>
+      <thead>
+        <tr><th>软件源</th><th>仓库</th><th>Ref</th><th>状态</th></tr>
+      </thead>
+      <tbody id="packages-body">
+        <tr><td colspan="4" class="muted">正在加载...</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <script>
+    function esc(s) {
+      return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    async function loadStatus() {
+      const grid = document.getElementById('sources-grid');
+      try {
+        const res = await fetch('/api/v1/status');
+        const data = await res.json();
+        grid.innerHTML = (data.sources || []).map((s) => {
+          const active = s.active_batch;
+          const badge = active ? `<span class="badge warn">${esc(active.state)}</span>` : '<span class="badge ok">idle</span>';
+          const runLink = active?.run_url ? `<a href="${esc(active.run_url)}" target="_blank" rel="noreferrer">查看当前 Run</a>` : '<span class="muted">无进行中批次</span>';
+          return `
+            <div class="card">
+              <div class="row" style="justify-content: space-between;">
+                <strong>${esc(s.label)} (${esc(s.source)})</strong>
+                ${badge}
+              </div>
+              <p class="muted" style="margin: 8px 0;">排队中: <strong>${esc(s.waiting_count)}</strong></p>
+              <div class="row" style="justify-content: space-between; font-size: 0.85rem;">
+                ${runLink}
+                <a href="${esc(s.apt_url)}" target="_blank" rel="noreferrer">APT 源</a>
+              </div>
+            </div>
+          `;
+        }).join('');
+      } catch {
+        grid.innerHTML = '<div class="card muted">无法加载实时状态。</div>';
+      }
+    }
+
+    async function loadPackages(source = 'all') {
+      const tbody = document.getElementById('packages-body');
+      try {
+        const res = await fetch(`/api/v1/packages?source=${encodeURIComponent(source)}`);
+        const data = await res.json();
+        const rows = data.packages || [];
+        if (!rows.length) {
+          tbody.innerHTML = '<tr><td colspan="4" class="muted">暂无数据</td></tr>';
+          return;
+        }
+        tbody.innerHTML = rows.map((p) => `
+          <tr>
+            <td><code>${esc(p.source)}</code></td>
+            <td><a href="${esc(p.package)}" target="_blank" rel="noreferrer">${esc(p.package.replace('https://github.com/', ''))}</a></td>
+            <td><code>${esc(p.ref || '(default)')}</code></td>
+            <td>${p.in_progress ? `<span class="badge warn">${esc(p.active_state)}</span>` : '<span class="badge ok">idle</span>'}</td>
+          </tr>
+        `).join('');
+      } catch {
+        tbody.innerHTML = '<tr><td colspan="4" class="muted">加载失败</td></tr>';
+      }
+    }
+
+    document.getElementById('source-filter')?.addEventListener('change', (e) => {
+      loadPackages(e.target.value);
+    });
+
+    loadStatus();
+    loadPackages('all');
+  </script>
+</Layout>

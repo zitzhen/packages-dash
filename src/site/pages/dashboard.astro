@@ -1,0 +1,211 @@
+---
+import Layout from '../layouts/Layout.astro';
+---
+<Layout title="开发者控制台">
+  <div class="row" style="justify-content: space-between; margin-bottom: 16px;">
+    <h1 style="margin: 0;">开发者控制台</h1>
+    <div id="user-bar" class="row"></div>
+  </div>
+
+  <div id="auth-notice" class="card" style="display: none;">
+    <p>请先登录以管理项目、API Keys 与构建请求。</p>
+    <a class="btn" href="/api/auth/login">通过 GitHub 登录</a>
+  </div>
+
+  <div id="dash-content" style="display: none;">
+    <div class="card">
+      <h2 style="margin-top: 0; font-size: 1.1rem;">已认领项目与配额（每小时 5 次滑动窗口）</h2>
+      <form id="claim-form" class="row" style="margin-bottom: 14px;">
+        <input id="claim-url" type="url" required placeholder="https://github.com/owner/repo" style="flex: 1; min-width: 260px;" />
+        <button class="btn" type="submit">校验权限并认领</button>
+      </form>
+      <div id="claim-msg" class="muted" style="margin-bottom: 10px;"></div>
+      <table>
+        <thead>
+          <tr><th>项目仓库</th><th>本小时用量</th><th>触发构建</th></tr>
+        </thead>
+        <tbody id="projects-body"></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h2 style="margin-top: 0; font-size: 1.1rem;">API Keys</h2>
+      <form id="key-form" class="row" style="margin-bottom: 12px;">
+        <input id="key-name" type="text" required placeholder="密钥名称，例如 ci-release" maxlength="80" />
+        <select id="key-scope">
+          <option value="build">build（触发与查询）</option>
+          <option value="read">read（仅查询）</option>
+        </select>
+        <input id="key-ttl" type="number" min="1" max="365" value="90" style="width: 90px;" />
+        <button class="btn" type="submit">生成 Key</button>
+      </form>
+      <div id="new-secret" class="card" style="display: none; border-color: var(--ok);">
+        <strong>新 API Key（明文仅展示一次，请立即保存）：</strong>
+        <pre id="new-secret-val" style="margin: 8px 0 0;"></pre>
+      </div>
+      <table>
+        <thead>
+          <tr><th>名称</th><th>前缀</th><th>权限</th><th>状态</th><th>操作</th></tr>
+        </thead>
+        <tbody id="keys-body"></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h2 style="margin-top: 0; font-size: 1.1rem;">我的构建请求</h2>
+      <table>
+        <thead>
+          <tr><th>源</th><th>软件包</th><th>状态</th><th>Urgency</th><th>Run / 操作</th></tr>
+        </thead>
+        <tbody id="builds-body"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    function esc(s) {
+      return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    async function api(path, opts = {}) {
+      const res = await fetch(path, {
+        ...opts,
+        headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
+      });
+      const json = await res.json().catch(() => ({}));
+      return { ok: res.ok, status: res.status, json };
+    }
+
+    async function refreshAll() {
+      const me = await api('/api/v1/me');
+      if (!me.ok) {
+        document.getElementById('auth-notice').style.display = 'block';
+        document.getElementById('dash-content').style.display = 'none';
+        return;
+      }
+      document.getElementById('auth-notice').style.display = 'none';
+      document.getElementById('dash-content').style.display = 'block';
+
+      const userBar = document.getElementById('user-bar');
+      userBar.innerHTML = `<span class="muted">@${esc(me.json.user.login)}</span> <button id="logout-btn" class="btn secondary">退出</button>`;
+      document.getElementById('logout-btn').onclick = async () => {
+        await api('/api/auth/logout', { method: 'POST' });
+        location.reload();
+      };
+
+      const pBody = document.getElementById('projects-body');
+      const projects = me.json.projects || [];
+      pBody.innerHTML = projects.length
+        ? projects.map((p) => `
+            <tr>
+              <td><code>${esc(p.package_url)}</code></td>
+              <td>${esc(p.quota.used)} / ${esc(p.quota.limit)}</td>
+              <td class="row">
+                <select class="src-sel" data-pkg="${esc(p.package_url)}">
+                  <option value="all">all</option>
+                  <option value="zgs">zgs</option>
+                  <option value="zss">zss</option>
+                  <option value="kss">kss</option>
+                </select>
+                <button class="btn trigger-btn" data-pkg="${esc(p.package_url)}">构建</button>
+              </td>
+            </tr>
+          `).join('')
+        : '<tr><td colspan="3" class="muted">尚未认领任何项目。</td></tr>';
+
+      pBody.querySelectorAll('.trigger-btn').forEach((btn) => {
+        btn.onclick = async () => {
+          const pkg = btn.dataset.pkg;
+          const sel = btn.parentElement.querySelector('.src-sel');
+          const r = await api('/api/v1/builds', {
+            method: 'POST',
+            body: JSON.stringify({ source: sel.value, package: pkg }),
+          });
+          alert(r.ok ? `已入队 (intent: ${r.json.intent_id})` : `失败 (${r.status}): ${r.json.message || r.json.error}`);
+          refreshAll();
+        };
+      });
+
+      const keysRes = await api('/api/v1/keys');
+      const kBody = document.getElementById('keys-body');
+      const keys = keysRes.json.keys || [];
+      kBody.innerHTML = keys.length
+        ? keys.map((k) => `
+            <tr>
+              <td>${esc(k.name)}</td>
+              <td><code>${esc(k.prefix)}...</code></td>
+              <td><code>${esc(k.scope)}</code></td>
+              <td>${k.revoked_at ? '<span class="badge err">revoked</span>' : '<span class="badge ok">active</span>'}</td>
+              <td>${k.revoked_at ? '' : `<button class="btn danger revoke-btn" data-id="${esc(k.id)}">吊销</button>`}</td>
+            </tr>
+          `).join('')
+        : '<tr><td colspan="5" class="muted">暂无 API Key。</td></tr>';
+
+      kBody.querySelectorAll('.revoke-btn').forEach((btn) => {
+        btn.onclick = async () => {
+          await api(`/api/v1/keys/${encodeURIComponent(btn.dataset.id)}`, { method: 'DELETE' });
+          refreshAll();
+        };
+      });
+
+      const buildsRes = await api('/api/v1/builds?limit=30');
+      const bBody = document.getElementById('builds-body');
+      const builds = buildsRes.json.builds || [];
+      bBody.innerHTML = builds.length
+        ? builds.map((b) => {
+            const canStop = ['waiting', 'dispatched', 'running'].includes(b.state) && b.github_job_status !== 'completed';
+            return `
+              <tr>
+                <td><code>${esc(b.source)}</code></td>
+                <td><code>${esc(b.package_url.replace('https://github.com/', ''))}</code></td>
+                <td><span class="badge">${esc(b.state)}</span></td>
+                <td><code>${esc(b.urgency || '-')}</code></td>
+                <td class="row">
+                  ${b.run_url ? `<a href="${esc(b.run_url)}" target="_blank" rel="noreferrer">Run</a>` : ''}
+                  ${canStop ? `<button class="btn danger stop-btn" data-id="${esc(b.id)}">停止</button>` : ''}
+                </td>
+              </tr>
+            `;
+          }).join('')
+        : '<tr><td colspan="5" class="muted">暂无构建记录。</td></tr>';
+
+      bBody.querySelectorAll('.stop-btn').forEach((btn) => {
+        btn.onclick = async () => {
+          const r = await api(`/api/v1/builds/${encodeURIComponent(btn.dataset.id)}/stop`, { method: 'POST' });
+          alert(r.ok ? `操作结果: ${JSON.stringify(r.json.results)}` : `无法停止 (${r.status}): ${r.json.message || r.json.error}`);
+          refreshAll();
+        };
+      });
+    }
+
+    document.getElementById('claim-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const msg = document.getElementById('claim-msg');
+      const pkg = document.getElementById('claim-url').value.trim();
+      const r = await api('/api/v1/projects/claim', { method: 'POST', body: JSON.stringify({ package: pkg }) });
+      msg.textContent = r.ok ? `认领成功（所在源：${(r.json.sources || []).join(', ')}）` : `认领失败：${r.json.message || r.json.error}`;
+      if (r.ok) refreshAll();
+    });
+
+    document.getElementById('key-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const r = await api('/api/v1/keys', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: document.getElementById('key-name').value.trim(),
+          scope: document.getElementById('key-scope').value,
+          ttl_days: Number(document.getElementById('key-ttl').value || 90),
+        }),
+      });
+      if (r.ok) {
+        document.getElementById('new-secret').style.display = 'block';
+        document.getElementById('new-secret-val').textContent = r.json.secret;
+        refreshAll();
+      } else {
+        alert(`创建失败：${r.json.message || r.json.error}`);
+      }
+    });
+
+    refreshAll();
+  </script>
+</Layout>
