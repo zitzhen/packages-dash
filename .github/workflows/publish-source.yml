@@ -1,0 +1,356 @@
+name: Publish source packages to R2
+
+on:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: Target APT source (zgs, zss, or kss)
+        required: true
+        type: choice
+        options:
+          - zgs
+          - zss
+          - kss
+      repositories:
+        description: Comma-separated upstream GitHub repository URLs to build
+        required: true
+        type: string
+      batch_id:
+        description: Batch identifier assigned by packages-dash
+        required: true
+        type: string
+
+run-name: '[${{ inputs.source }}] ${{ inputs.batch_id }}'
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: publish-${{ inputs.source }}
+  cancel-in-progress: false
+
+env:
+  DASH_ORIGIN: ${{ vars.DASH_ORIGIN || 'https://dash.zitzhen.cn' }}
+
+jobs:
+  prepare:
+    name: Parse Software.list
+    runs-on: ubuntu-latest
+    outputs:
+      packages: ${{ steps.parse.outputs.packages }}
+      filtered: ${{ steps.parse.outputs.filtered }}
+      source_label: ${{ steps.cfg.outputs.SOURCE_LABEL }}
+    steps:
+      - name: Check out packages-dash
+        uses: actions/checkout@v4
+
+      - name: Load source configuration
+        id: cfg
+        run: |
+          ./scripts/source-config.sh "${{ inputs.source }}" | tee -a "$GITHUB_ENV" >> "$GITHUB_OUTPUT"
+
+      - name: Fetch upstream Software.list and build matrix
+        id: parse
+        env:
+          REPOSITORIES: ${{ inputs.repositories }}
+        run: |
+          curl -fsSL "$SOFTWARE_LIST_URL" -o "$RUNNER_TEMP/Software.list"
+          packages="$(./scripts/select-software.sh "$RUNNER_TEMP/Software.list" "$REPOSITORIES")"
+          echo "packages=$packages" >> "$GITHUB_OUTPUT"
+          all_packages="$(./scripts/parse-software-list.sh "$RUNNER_TEMP/Software.list")"
+          if [[ "$packages" == "$all_packages" ]]; then
+            echo "filtered=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "filtered=true" >> "$GITHUB_OUTPUT"
+          fi
+          echo "Build matrix: $packages"
+
+  build:
+    name: Build ${{ matrix.url }}
+    needs: prepare
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJson(needs.prepare.outputs.packages) }}
+    env:
+      SOURCE_LABEL: ${{ needs.prepare.outputs.source_label }}
+      BATCH_ID: ${{ inputs.batch_id }}
+    steps:
+      - name: Check out packages-dash
+        uses: actions/checkout@v4
+
+      - name: Install packaging tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq devscripts equivs dpkg-dev jq
+
+      - name: Build binary package
+        run: |
+          slug="$(./scripts/log-file-name.sh "${{ matrix.url }}")"
+          ./scripts/build-deb.sh "${{ matrix.url }}" "$RUNNER_TEMP/debs" \
+            "$RUNNER_TEMP/logs/$slug" "${{ matrix.ref }}"
+
+      - name: Upload built package and metadata
+        uses: actions/upload-artifact@v4
+        with:
+          name: package-${{ strategy.job-index }}
+          path: |
+            ${{ runner.temp }}/debs/*.deb
+            ${{ runner.temp }}/debs/*.meta.json
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/logs/*.log
+          if-no-files-found: warn
+          retention-days: 14
+
+  publish:
+    name: Sign and publish to R2
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out packages-dash
+        uses: actions/checkout@v4
+
+      - name: Load source configuration
+        run: ./scripts/source-config.sh "${{ inputs.source }}" >> "$GITHUB_ENV"
+
+      - name: Resolve source credentials
+        env:
+          ZGS_R2_ACCESS_KEY_ID: ${{ secrets.ZGS_R2_ACCESS_KEY_ID }}
+          ZGS_R2_SECRET_ACCESS_KEY: ${{ secrets.ZGS_R2_SECRET_ACCESS_KEY }}
+          ZGS_R2_ACCOUNT_ID: ${{ secrets.ZGS_R2_ACCOUNT_ID }}
+          ZGS_R2_BUCKET: ${{ secrets.ZGS_R2_BUCKET }}
+          ZGS_APT_GPG_PRIVATE_KEY: ${{ secrets.ZGS_APT_GPG_PRIVATE_KEY }}
+          ZGS_APT_GPG_PASSPHRASE: ${{ secrets.ZGS_APT_GPG_PASSPHRASE }}
+          ZSS_R2_ACCESS_KEY_ID: ${{ secrets.ZSS_R2_ACCESS_KEY_ID }}
+          ZSS_R2_SECRET_ACCESS_KEY: ${{ secrets.ZSS_R2_SECRET_ACCESS_KEY }}
+          ZSS_R2_ACCOUNT_ID: ${{ secrets.ZSS_R2_ACCOUNT_ID }}
+          ZSS_R2_BUCKET: ${{ secrets.ZSS_R2_BUCKET }}
+          ZSS_APT_GPG_PRIVATE_KEY: ${{ secrets.ZSS_APT_GPG_PRIVATE_KEY }}
+          ZSS_APT_GPG_PASSPHRASE: ${{ secrets.ZSS_APT_GPG_PASSPHRASE }}
+          KSS_R2_ACCESS_KEY_ID: ${{ secrets.KSS_R2_ACCESS_KEY_ID }}
+          KSS_R2_SECRET_ACCESS_KEY: ${{ secrets.KSS_R2_SECRET_ACCESS_KEY }}
+          KSS_R2_ACCOUNT_ID: ${{ secrets.KSS_R2_ACCOUNT_ID }}
+          KSS_R2_BUCKET: ${{ secrets.KSS_R2_BUCKET }}
+          KSS_APT_GPG_PRIVATE_KEY: ${{ secrets.KSS_APT_GPG_PRIVATE_KEY }}
+          KSS_APT_GPG_PASSPHRASE: ${{ secrets.KSS_APT_GPG_PASSPHRASE }}
+        run: |
+          p="$SECRET_PREFIX"
+          for name in R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_ACCOUNT_ID R2_BUCKET APT_GPG_PRIVATE_KEY APT_GPG_PASSPHRASE; do
+            var="${p}_${name}"
+            val="${!var:-}"
+            if [[ "$name" != "APT_GPG_PASSPHRASE" && -z "$val" ]]; then
+              echo "::error::Missing required secret ${var}"
+              exit 1
+            fi
+            {
+              echo "${name}<<__EOF_SECRET__"
+              printf '%s\n' "$val"
+              echo "__EOF_SECRET__"
+            } >> "$GITHUB_ENV"
+          done
+
+      - name: Install publishing tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq apt-utils dpkg-dev gnupg jq
+
+      - name: Download built packages
+        uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/packages
+          pattern: package-*
+          merge-multiple: true
+
+      - name: Download build logs
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/logs
+          pattern: build-log-*
+          merge-multiple: true
+
+      - name: Fetch mid-build discard list via OIDC
+        id: discards
+        run: |
+          oidc_url="${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=$(jq -rn --arg v "$DASH_ORIGIN" '$v|@uri')"
+          oidc_token="$(curl -fsSL -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$oidc_url" | jq -r '.value')"
+          curl -fsSL \
+            -H "Authorization: Bearer $oidc_token" \
+            "${DASH_ORIGIN}/api/v1/ci/runs/${{ github.run_id }}/discards" \
+            -o "$RUNNER_TEMP/discards.json"
+          ./scripts/discard-artifacts.sh "$RUNNER_TEMP/packages" "$RUNNER_TEMP/discards.json" "$RUNNER_TEMP/logs" \
+            | tee -a "$GITHUB_OUTPUT"
+
+      - name: Stage build logs
+        id: stage
+        run: |
+          mkdir -p "$RUNNER_TEMP/repo"
+          run_dir="$(./scripts/log-run-dir.sh "${{ github.run_id }}")"
+          ./scripts/collect-logs.sh "$RUNNER_TEMP/logs" "$RUNNER_TEMP/repo" "$run_dir"
+          echo "run_dir=$run_dir" >> "$GITHUB_OUTPUT"
+
+      - name: Restore previously published packages
+        if: >-
+          steps.discards.outputs.remaining_debs != '0' &&
+          (needs.prepare.outputs.filtered == 'true' || steps.discards.outputs.discarded_count != '0')
+        env:
+          AWS_ACCESS_KEY_ID: ${{ env.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ env.R2_SECRET_ACCESS_KEY }}
+          AWS_REGION: auto
+        run: |
+          endpoint="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          mkdir -p "$RUNNER_TEMP/published"
+          aws s3 sync "s3://${R2_BUCKET}/pool" "$RUNNER_TEMP/published/pool" \
+            --endpoint-url "$endpoint" --region auto --no-progress \
+            --exclude '*' --include '*.deb'
+          ./scripts/merge-artifacts.sh "$RUNNER_TEMP/packages" "$RUNNER_TEMP/published/pool"
+
+      - name: Import signing key and generate APT metadata
+        if: steps.discards.outputs.remaining_debs != '0'
+        run: |
+          printf '%s\n' "$APT_GPG_PRIVATE_KEY" | gpg --batch --import
+          gpg --batch --list-secret-keys "$APT_GPG_KEY_ID"
+          ./scripts/publish-repo.sh "$RUNNER_TEMP/packages" "$RUNNER_TEMP/repo" "$APT_GPG_KEY_ID"
+
+      - name: Collect existing log run directories from R2
+        id: runs
+        env:
+          AWS_ACCESS_KEY_ID: ${{ env.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ env.R2_SECRET_ACCESS_KEY }}
+          AWS_REGION: auto
+        run: |
+          endpoint="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          mapfile -t existing < <(
+            aws s3api list-objects-v2 \
+              --bucket "$R2_BUCKET" --prefix 'log/' --delimiter '/' \
+              --endpoint-url "$endpoint" --region auto \
+              --query 'CommonPrefixes[].Prefix' --output text 2>/dev/null \
+              | tr '\t' '\n' | sed -n 's|^log/\([^/]*\)/$|\1|p' | grep -v '^$' || true
+          )
+          run_dir="${{ steps.stage.outputs.run_dir }}"
+          printf '%s\n' "${existing[@]}" "$run_dir" | grep -v '^$' | sort -u > "$RUNNER_TEMP/run-dirs.txt"
+          {
+            echo "run_dirs<<EOF"
+            cat "$RUNNER_TEMP/run-dirs.txt"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Sync repository and logs to R2
+        env:
+          AWS_ACCESS_KEY_ID: ${{ env.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ env.R2_SECRET_ACCESS_KEY }}
+          AWS_REGION: auto
+          REMAINING_DEBS: ${{ steps.discards.outputs.remaining_debs }}
+        run: |
+          endpoint="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+
+          if [[ "$REMAINING_DEBS" != "0" ]]; then
+            aws s3 sync "$RUNNER_TEMP/repo" "s3://${R2_BUCKET}" \
+              --endpoint-url "$endpoint" --region auto --no-progress \
+              --exclude '*index.html' --exclude 'log/**'
+
+            aws s3 sync "$RUNNER_TEMP/repo" "s3://${R2_BUCKET}" \
+              --endpoint-url "$endpoint" --region auto --no-progress \
+              --exclude '*' --include '*index.html' \
+              --content-type 'text/html; charset=utf-8' \
+              --cache-control 'no-cache, max-age=60'
+          else
+            echo "All packages in this batch were discarded; skipping APT index sync and publishing logs only."
+          fi
+
+          if [[ -d "$RUNNER_TEMP/repo/log" ]]; then
+            aws s3 sync "$RUNNER_TEMP/repo/log" "s3://${R2_BUCKET}/log" \
+              --endpoint-url "$endpoint" --region auto --no-progress \
+              --exclude '*index.html' \
+              --content-type 'text/plain; charset=utf-8' \
+              --cache-control 'no-cache, max-age=60'
+          fi
+
+          readarray -t run_dirs <<< "${{ steps.runs.outputs.run_dirs }}"
+          ./scripts/stage-log-index.sh "$RUNNER_TEMP/logindex" "${run_dirs[@]}"
+          aws s3 sync "$RUNNER_TEMP/logindex" "s3://${R2_BUCKET}/log" \
+            --endpoint-url "$endpoint" --region auto --no-progress \
+            --content-type 'text/html; charset=utf-8' \
+            --cache-control 'no-cache, max-age=60'
+
+  publish-log-repo:
+    name: Mirror build logs to the log repository
+    needs: build
+    if: always() && needs.build.result != 'skipped'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out packages-dash
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Load source configuration
+        run: ./scripts/source-config.sh "${{ inputs.source }}" >> "$GITHUB_ENV"
+
+      - name: Download build logs
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/logs
+          pattern: build-log-*
+          merge-multiple: true
+
+      - name: Download built packages
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/packages
+          pattern: package-*
+          merge-multiple: true
+
+      - name: Apply mid-build discards before Release archival
+        run: |
+          mkdir -p "$RUNNER_TEMP/packages" "$RUNNER_TEMP/logs"
+          oidc_url="${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=$(jq -rn --arg v "$DASH_ORIGIN" '$v|@uri')"
+          oidc_token="$(curl -fsSL -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$oidc_url" | jq -r '.value')"
+          curl -fsSL \
+            -H "Authorization: Bearer $oidc_token" \
+            "${DASH_ORIGIN}/api/v1/ci/runs/${{ github.run_id }}/discards" \
+            -o "$RUNNER_TEMP/discards.json"
+          ./scripts/discard-artifacts.sh "$RUNNER_TEMP/packages" "$RUNNER_TEMP/discards.json" "$RUNNER_TEMP/logs"
+
+      - name: Mirror logs and remaining .deb assets to log repository
+        if: env.LOG_APP_KEY != ''
+        env:
+          APP_ID: ${{ vars.LOG_APP_ID }}
+          APP_INSTALLATION_ID: ${{ vars.LOG_APP_INSTALLATION_ID }}
+          LOG_APP_KEY: ${{ secrets.LOG_APP_KEY }}
+        run: |
+          key_file="$(mktemp)"
+          trap 'rm -f "$key_file"' EXIT
+          printf '%s\n' "$LOG_APP_KEY" > "$key_file"
+          token="$(./scripts/github-app-token.sh "$APP_ID" "$APP_INSTALLATION_ID" "$key_file")"
+          run_dir="$(./scripts/log-run-dir.sh "${{ github.run_id }}")"
+
+          git clone "https://x-access-token:${token}@github.com/${LOG_REPO}.git" "$RUNNER_TEMP/log-repo"
+          ./scripts/stage-log-repo.sh "$RUNNER_TEMP/logs" "$RUNNER_TEMP/log-repo" "$run_dir"
+          ./scripts/render-log-readme.sh "$RUNNER_TEMP/log-repo" "$APT_REPO_URL" "$SOURCE_REPO" > "$RUNNER_TEMP/log-repo/README.md"
+
+          (
+            cd "$RUNNER_TEMP/log-repo"
+            git config user.name "packages-dash[bot]"
+            git config user.email "packages-dash[bot]@users.noreply.github.com"
+            git add -A
+            if ! git diff --cached --quiet; then
+              git commit -m "Archive build logs for ${run_dir}"
+              git push origin HEAD
+            fi
+          )
+
+          GH_TOKEN="$token" ./scripts/publish-log-release.sh \
+            "$LOG_REPO" "$run_dir" "$RUNNER_TEMP/logs" "$RUNNER_TEMP/packages" \
+            "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
