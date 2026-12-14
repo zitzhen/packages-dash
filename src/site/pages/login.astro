@@ -1,0 +1,12 @@
+---
+import Layout from '../layouts/Layout.astro';
+---
+<Layout title="登录">
+  <div class="card" style="max-width: 480px; margin: 40px auto;">
+    <h1 style="margin-top: 0;">使用 GitHub 登录</h1>
+    <p class="muted">
+      通过 GitHub OAuth 认证身份后，可认领你具有 <code>admin</code> 或 <code>maintain</code> 权限的软件包，并自助签发 API Key 触发构建。
+    </p>
+    <a class="btn" href="/api/auth/login">通过 GitHub 登录</a>
+  </div>
+</Layout>

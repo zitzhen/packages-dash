@@ -1,0 +1,99 @@
+---
+import Layout from '../layouts/Layout.astro';
+---
+<Layout title="管理面板">
+  <h1>管理员面板</h1>
+  <div id="admin-error" class="card muted" style="display: none;"></div>
+
+  <div id="admin-content" style="display: none;">
+    <div class="card">
+      <h2 style="margin-top: 0; font-size: 1.1rem;">全量项目配额</h2>
+      <table>
+        <thead>
+          <tr><th>项目</th><th>所有者</th><th>每小时上限</th><th>操作</th></tr>
+        </thead>
+        <tbody id="admin-projects"></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h2 style="margin-top: 0; font-size: 1.1rem;">活跃队列</h2>
+      <table>
+        <thead>
+          <tr><th>源</th><th>软件包</th><th>状态</th><th>提交者</th></tr>
+        </thead>
+        <tbody id="admin-queue"></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h2 style="margin-top: 0; font-size: 1.1rem;">近期审计日志</h2>
+      <table>
+        <thead>
+          <tr><th>时间</th><th>操作者</th><th>动作</th><th>目标</th></tr>
+        </thead>
+        <tbody id="admin-audit"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    function esc(s) {
+      return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    async function loadAdmin() {
+      const res = await fetch('/api/v1/admin/overview');
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const err = document.getElementById('admin-error');
+        err.style.display = 'block';
+        err.textContent = data.message || '需要管理员身份登录。';
+        return;
+      }
+      document.getElementById('admin-content').style.display = 'block';
+
+      const pBody = document.getElementById('admin-projects');
+      pBody.innerHTML = (data.projects || []).map((p) => `
+        <tr>
+          <td><code>${esc(p.package_url)}</code></td>
+          <td>@${esc(p.owner_login)}</td>
+          <td><input type="number" min="1" max="100" value="${esc(p.hourly_limit)}" data-id="${esc(p.id)}" class="limit-input" style="width: 80px;" /></td>
+          <td><button class="btn save-limit" data-id="${esc(p.id)}">保存</button></td>
+        </tr>
+      `).join('');
+
+      pBody.querySelectorAll('.save-limit').forEach((btn) => {
+        btn.onclick = async () => {
+          const input = btn.closest('tr').querySelector('.limit-input');
+          const r = await fetch(`/api/v1/admin/projects/${encodeURIComponent(btn.dataset.id)}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ hourly_limit: Number(input.value) }),
+          });
+          alert(r.ok ? '已更新配额' : '更新失败');
+        };
+      });
+
+      document.getElementById('admin-queue').innerHTML = (data.active_requests || []).map((r) => `
+        <tr>
+          <td><code>${esc(r.source)}</code></td>
+          <td><code>${esc(r.package_url)}</code></td>
+          <td><span class="badge">${esc(r.state)}</span></td>
+          <td>@${esc(r.user_login)}</td>
+        </tr>
+      `).join('') || '<tr><td colspan="4" class="muted">当前无活跃请求</td></tr>';
+
+      document.getElementById('admin-audit').innerHTML = (data.audit_log || []).map((a) => `
+        <tr>
+          <td><code>${esc(new Date(a.at * 1000).toISOString())}</code></td>
+          <td>${esc(a.actor)}</td>
+          <td><code>${esc(a.action)}</code></td>
+          <td><code>${esc(a.target)}</code></td>
+        </tr>
+      `).join('');
+    }
+
+    loadAdmin();
+  </script>
+</Layout>
