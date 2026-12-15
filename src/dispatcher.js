@@ -54,10 +54,19 @@ export async function dispatchSource(
         await releaseEmptyBatchLock(env.DB, lock.id, nowSec);
         return { source, action: 'busy_external', runId: activeForSource.id };
       }
-    } catch {
+    } catch (err) {
+      const message = String(err?.message || err);
+      console.error(`[dispatcher:${source}] github_check_failed:`, message);
+      await writeAudit(env.DB, {
+        actor: 'system:dispatcher',
+        action: 'dispatcher.github_check_failed',
+        target: source,
+        detail: { error: message },
+        nowSec,
+      });
       // If listing runs fails transiently, release lock and let the next Cron retry.
       await releaseEmptyBatchLock(env.DB, lock.id, nowSec);
-      return { source, action: 'github_check_failed' };
+      return { source, action: 'github_check_failed', error: message };
     }
 
     // Re-validate queued packages against the live Software.list so one delisted
@@ -66,9 +75,18 @@ export async function dispatchSource(
     try {
       const manifest = await fetchSourceManifest(source, { fetchImpl, kv: env.KV, bypassCache: true });
       manifestUrls = new Set(manifest.map((m) => m.url));
-    } catch {
+    } catch (err) {
+      const message = String(err?.message || err);
+      console.error(`[dispatcher:${source}] manifest_fetch_failed:`, message);
+      await writeAudit(env.DB, {
+        actor: 'system:dispatcher',
+        action: 'dispatcher.manifest_fetch_failed',
+        target: source,
+        detail: { error: message },
+        nowSec,
+      });
       await releaseEmptyBatchLock(env.DB, lock.id, nowSec);
-      return { source, action: 'manifest_fetch_failed' };
+      return { source, action: 'manifest_fetch_failed', error: message };
     }
 
     const validIds = [];
