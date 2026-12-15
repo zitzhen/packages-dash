@@ -24,8 +24,9 @@ function ghHeaders(token) {
 
 function pemToArrayBuffer(pem) {
   const b64 = String(pem)
-    .replace(/-----BEGIN [A-Z ]+-----/g, '')
-    .replace(/-----END [A-Z ]+-----/g, '')
+    .replace(/\\n/g, '\n')
+    .replace(/-----BEGIN [A-Z0-9 ]+-----/g, '')
+    .replace(/-----END [A-Z0-9 ]+-----/g, '')
     .replace(/\s+/g, '');
   const bin = atob(b64);
   const bytes = new Uint8Array(bin.length);
@@ -147,7 +148,8 @@ export async function listWorkflowRuns(env, { status = null, perPage = 20, fetch
     { headers: ghHeaders(token) },
   );
   if (!res.ok) {
-    throw new Error(`Failed to list workflow runs: HTTP ${res.status}`);
+    const body = await res.text().catch(() => '');
+    throw new Error(`Failed to list workflow runs: HTTP ${res.status} ${body}`.trim());
   }
   const data = await res.json();
   return Array.isArray(data?.workflow_runs) ? data.workflow_runs : [];
