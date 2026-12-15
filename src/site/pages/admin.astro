@@ -30,7 +30,7 @@ import Layout from '../layouts/Layout.astro';
       <h2 style="margin-top: 0; font-size: 1.1rem;">近期审计日志</h2>
       <table>
         <thead>
-          <tr><th>时间</th><th>操作者</th><th>动作</th><th>目标</th></tr>
+          <tr><th>时间</th><th>操作者</th><th>动作</th><th>目标</th><th>详情</th></tr>
         </thead>
         <tbody id="admin-audit"></tbody>
       </table>
@@ -90,6 +90,7 @@ import Layout from '../layouts/Layout.astro';
           <td>${esc(a.actor)}</td>
           <td><code>${esc(a.action)}</code></td>
           <td><code>${esc(a.target)}</code></td>
+          <td><code style="word-break: break-all;">${esc(a.detail || '-')}</code></td>
         </tr>
       `).join('');
     }

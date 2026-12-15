@@ -36,7 +36,10 @@ import Layout from '../layouts/Layout.astro';
           <option value="build">build（触发与查询）</option>
           <option value="read">read（仅查询）</option>
         </select>
-        <input id="key-ttl" type="number" min="1" max="365" value="90" style="width: 90px;" />
+        <label class="row" style="gap: 6px; font-size: 0.9rem;">
+          <span class="muted">有效期（天）</span>
+          <input id="key-ttl" type="number" min="1" max="365" value="90" style="width: 84px;" />
+        </label>
         <button class="btn" type="submit">生成 Key</button>
       </form>
       <div id="new-secret" class="card" style="display: none; border-color: var(--ok);">
