@@ -1,74 +1,182 @@
 ---
 import Layout from '../layouts/Layout.astro';
 ---
-<Layout title="开发者控制台">
-  <div class="row" style="justify-content: space-between; margin-bottom: 16px;">
-    <h1 style="margin: 0;">开发者控制台</h1>
-    <div id="user-bar" class="row"></div>
+<Layout title="开发者控制台" titleKey="dashboard.pageTitle" activeNav="dashboard">
+  <div class="page-head">
+    <div>
+      <h1 class="page-title" data-i18n="dashboard.title">开发者控制台</h1>
+      <p class="page-desc" data-i18n="dashboard.desc">管理已认领的软件包仓库、每小时构建配额、API 密钥与活跃构建任务。</p>
+    </div>
+    <div id="user-bar" class="toolbar-row"></div>
   </div>
 
-  <div id="auth-notice" class="card" style="display: none;">
-    <p>请先登录以管理项目、API Keys 与构建请求。</p>
-    <a class="btn" href="/api/auth/login">通过 GitHub 登录</a>
+  <div id="toast-bar" class="toast-bar" style="display: none;" role="status" aria-live="polite">
+    <span id="toast-text"></span>
+    <button id="toast-dismiss" type="button" class="btn btn-secondary btn-sm" data-i18n="dashboard.dismiss">关闭</button>
+  </div>
+
+  <div id="auth-notice" class="center-wrap" style="display: none;">
+    <div class="center-card">
+      <h1 data-i18n="login.title">使用 GitHub 登录</h1>
+      <p data-i18n="dashboard.authNotice">请先登录以管理项目、API Keys 与构建请求。</p>
+      <a class="btn btn-primary" href="/api/auth/login" data-i18n="dashboard.authBtn">通过 GitHub 登录</a>
+    </div>
   </div>
 
   <div id="dash-content" style="display: none;">
-    <div class="card">
-      <h2 style="margin-top: 0; font-size: 1.1rem;">已认领项目与配额（每小时 5 次滑动窗口）</h2>
-      <form id="claim-form" class="row" style="margin-bottom: 14px;">
-        <input id="claim-url" type="url" required placeholder="https://github.com/owner/repo" style="flex: 1; min-width: 260px;" />
-        <button class="btn" type="submit">校验权限并认领</button>
-      </form>
-      <div id="claim-msg" class="muted" style="margin-bottom: 10px;"></div>
-      <table>
-        <thead>
-          <tr><th>项目仓库</th><th>本小时用量</th><th>触发构建</th></tr>
-        </thead>
-        <tbody id="projects-body"></tbody>
-      </table>
-    </div>
-
-    <div class="card">
-      <h2 style="margin-top: 0; font-size: 1.1rem;">API Keys</h2>
-      <form id="key-form" class="row" style="margin-bottom: 12px;">
-        <input id="key-name" type="text" required placeholder="密钥名称，例如 ci-release" maxlength="80" />
-        <select id="key-scope">
-          <option value="build">build（触发与查询）</option>
-          <option value="read">read（仅查询）</option>
-        </select>
-        <label class="row" style="gap: 6px; font-size: 0.9rem;">
-          <span class="muted">有效期（天）</span>
-          <input id="key-ttl" type="number" min="1" max="365" value="90" style="width: 84px;" />
-        </label>
-        <button class="btn" type="submit">生成 Key</button>
-      </form>
-      <div id="new-secret" class="card" style="display: none; border-color: var(--ok);">
-        <strong>新 API Key（明文仅展示一次，请立即保存）：</strong>
-        <pre id="new-secret-val" style="margin: 8px 0 0;"></pre>
+    <section class="panel">
+      <div class="panel-head">
+        <div class="panel-title-wrap">
+          <h2 class="panel-title" data-i18n="dashboard.projectsTitle">已认领项目与配额</h2>
+          <span class="panel-sub" data-i18n="dashboard.projectsSub">每小时 5 次滑动窗口（high / emergency 可豁免）</span>
+        </div>
       </div>
-      <table>
-        <thead>
-          <tr><th>名称</th><th>前缀</th><th>权限</th><th>状态</th><th>操作</th></tr>
-        </thead>
-        <tbody id="keys-body"></tbody>
-      </table>
-    </div>
+      <div class="panel-body" style="padding-bottom: 8px;">
+        <form id="claim-form" class="toolbar-row" style="margin-bottom: 8px;">
+          <input
+            id="claim-url"
+            class="input"
+            type="url"
+            required
+            data-i18n-placeholder="dashboard.claimPlaceholder"
+            placeholder="https://github.com/owner/repo"
+            style="flex: 1; min-width: 240px;"
+          />
+          <button class="btn btn-primary" type="submit" data-i18n="dashboard.claimBtn">校验权限并认领</button>
+        </form>
+        <div id="claim-msg" class="muted" style="font-size: 12.5px; margin-bottom: 6px;"></div>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th data-i18n="dashboard.colProject">项目仓库</th>
+              <th data-i18n="dashboard.colQuota">本小时用量</th>
+              <th data-i18n="dashboard.colTrigger">触发构建</th>
+            </tr>
+          </thead>
+          <tbody id="projects-body"></tbody>
+        </table>
+      </div>
+    </section>
 
-    <div class="card">
-      <h2 style="margin-top: 0; font-size: 1.1rem;">我的构建请求</h2>
-      <table>
-        <thead>
-          <tr><th>源</th><th>软件包</th><th>状态</th><th>Urgency</th><th>Run / 操作</th></tr>
-        </thead>
-        <tbody id="builds-body"></tbody>
-      </table>
-    </div>
+    <section class="panel">
+      <div class="panel-head">
+        <h2 class="panel-title" data-i18n="dashboard.keysTitle">API 密钥</h2>
+      </div>
+      <div class="panel-body" style="padding-bottom: 8px;">
+        <form id="key-form" class="toolbar-row" style="margin-bottom: 10px;">
+          <input
+            id="key-name"
+            class="input"
+            type="text"
+            required
+            maxlength="80"
+            data-i18n-placeholder="dashboard.keyNamePlaceholder"
+            placeholder="密钥名称，例如 ci-release"
+            style="min-width: 190px;"
+          />
+          <select id="key-scope" class="select">
+            <option value="build" data-i18n="dashboard.scopeBuild">build（触发与查询）</option>
+            <option value="read" data-i18n="dashboard.scopeRead">read（仅查询）</option>
+          </select>
+          <label class="toolbar-row" style="gap: 6px; font-size: 12.5px;">
+            <span class="muted" data-i18n="dashboard.ttlLabel">有效天数</span>
+            <input id="key-ttl" class="input" type="number" min="1" max="365" value="90" style="width: 82px;" />
+          </label>
+          <button class="btn btn-primary" type="submit" data-i18n="dashboard.createKeyBtn">生成密钥</button>
+        </form>
+
+        <div id="new-secret" class="secret-box" style="display: none;">
+          <div class="toolbar-row" style="justify-content: space-between;">
+            <strong data-i18n="dashboard.secretNotice">新 API Key 明文仅展示一次，请立即保存：</strong>
+            <button id="copy-secret-btn" type="button" class="btn btn-secondary btn-sm" data-i18n="dashboard.copyBtn">复制</button>
+          </div>
+          <pre id="new-secret-val"></pre>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th data-i18n="dashboard.colKeyName">名称</th>
+              <th data-i18n="dashboard.colPrefix">前缀</th>
+              <th data-i18n="dashboard.colScope">权限</th>
+              <th data-i18n="dashboard.colState">状态</th>
+              <th data-i18n="dashboard.colAction">操作</th>
+            </tr>
+          </thead>
+          <tbody id="keys-body"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2 class="panel-title" data-i18n="dashboard.buildsTitle">我的构建请求</h2>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th data-i18n="dashboard.colSource">软件源</th>
+              <th data-i18n="dashboard.colPkg">软件包</th>
+              <th data-i18n="dashboard.colState">状态</th>
+              <th data-i18n="dashboard.colUrgency">紧急度</th>
+              <th data-i18n="dashboard.colRunAction">Run / 操作</th>
+            </tr>
+          </thead>
+          <tbody id="builds-body"></tbody>
+        </table>
+      </div>
+    </section>
   </div>
 
   <script>
+    import { t, translateStatus } from '../lib/i18n.js';
+
     function esc(s) {
       return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     }
+
+    function pillHtml(stateKey) {
+      const lower = String(stateKey || '').toLowerCase();
+      const cls = ['idle', 'published', 'active'].includes(lower)
+        ? 'ok'
+        : ['running', 'waiting', 'dispatched'].includes(lower)
+          ? 'active'
+          : ['failed', 'discarded', 'cancelled', 'revoked', 'stopped'].includes(lower)
+            ? 'err'
+            : 'neutral';
+      return `<span class="pill ${cls}"><span class="pill-dot"></span>${esc(translateStatus(lower))}</span>`;
+    }
+
+    function quotaHtml(used, limit) {
+      const safeLimit = Math.max(1, Number(limit || 5));
+      const safeUsed = Math.max(0, Number(used || 0));
+      const visualSlots = Math.min(safeLimit, 10);
+      const filledSlots = Math.min(visualSlots, Math.round((safeUsed / safeLimit) * visualSlots));
+      const isFull = safeUsed >= safeLimit;
+      const cells = Array.from({ length: visualSlots }, (_, i) => {
+        const cls = i < filledSlots ? (isFull ? 'quota-cell full' : 'quota-cell used') : 'quota-cell';
+        return `<span class="${cls}"></span>`;
+      }).join('');
+      return `<span class="quota-meter"><span class="quota-cells">${cells}</span><span>${esc(safeUsed)} / ${esc(safeLimit)}</span></span>`;
+    }
+
+    function showToast(msg, isError = false) {
+      const bar = document.getElementById('toast-bar');
+      const text = document.getElementById('toast-text');
+      if (!bar || !text) return;
+      text.textContent = msg;
+      bar.classList.toggle('is-err', isError);
+      bar.style.display = 'flex';
+    }
+
+    document.getElementById('toast-dismiss')?.addEventListener('click', () => {
+      const bar = document.getElementById('toast-bar');
+      if (bar) bar.style.display = 'none';
+    });
 
     async function api(path, opts = {}) {
       const res = await fetch(path, {
@@ -79,134 +187,209 @@ import Layout from '../layouts/Layout.astro';
       return { ok: res.ok, status: res.status, json };
     }
 
-    async function refreshAll() {
-      const me = await api('/api/v1/me');
-      if (!me.ok) {
-        document.getElementById('auth-notice').style.display = 'block';
-        document.getElementById('dash-content').style.display = 'none';
-        return;
-      }
-      document.getElementById('auth-notice').style.display = 'none';
-      document.getElementById('dash-content').style.display = 'block';
+    let cachedMe = null;
+    let cachedKeys = [];
+    let cachedBuilds = [];
+
+    function renderAll() {
+      if (!cachedMe) return;
 
       const userBar = document.getElementById('user-bar');
-      userBar.innerHTML = `<span class="muted">@${esc(me.json.user.login)}</span> <button id="logout-btn" class="btn secondary">退出</button>`;
-      document.getElementById('logout-btn').onclick = async () => {
-        await api('/api/auth/logout', { method: 'POST' });
-        location.reload();
-      };
+      if (userBar) {
+        userBar.innerHTML = `
+          <span class="user-chip"><span class="user-led"></span>@${esc(cachedMe.user.login)}</span>
+          <button id="logout-btn" type="button" class="btn btn-secondary btn-sm">${esc(t('dashboard.logout'))}</button>
+        `;
+        document.getElementById('logout-btn')?.addEventListener('click', async () => {
+          await api('/api/auth/logout', { method: 'POST' });
+          location.reload();
+        });
+      }
 
       const pBody = document.getElementById('projects-body');
-      const projects = me.json.projects || [];
-      pBody.innerHTML = projects.length
-        ? projects.map((p) => `
-            <tr>
-              <td><code>${esc(p.package_url)}</code></td>
-              <td>${esc(p.quota.used)} / ${esc(p.quota.limit)}</td>
-              <td class="row">
-                <select class="src-sel" data-pkg="${esc(p.package_url)}">
-                  <option value="all">all</option>
-                  <option value="zgs">zgs</option>
-                  <option value="zss">zss</option>
-                  <option value="kss">kss</option>
-                </select>
-                <button class="btn trigger-btn" data-pkg="${esc(p.package_url)}">构建</button>
-              </td>
-            </tr>
-          `).join('')
-        : '<tr><td colspan="3" class="muted">尚未认领任何项目。</td></tr>';
+      const projects = cachedMe.projects || [];
+      if (pBody) {
+        pBody.innerHTML = projects.length
+          ? projects.map((p) => {
+              const shortRepo = String(p.package_url || '').replace(/^https?:\/\/github\.com\//i, '');
+              return `
+                <tr>
+                  <td><code class="repo-link">${esc(shortRepo)}</code></td>
+                  <td>${quotaHtml(p.quota?.used, p.quota?.limit)}</td>
+                  <td>
+                    <div class="toolbar-row">
+                      <select class="select src-sel" data-pkg="${esc(p.package_url)}" style="padding: 4px 8px; font-size: 12px;">
+                        <option value="all">all</option>
+                        <option value="zgs">zgs</option>
+                        <option value="zss">zss</option>
+                        <option value="kss">kss</option>
+                      </select>
+                      <button type="button" class="btn btn-primary btn-sm trigger-btn" data-pkg="${esc(p.package_url)}">${esc(t('dashboard.triggerBtn'))}</button>
+                    </div>
+                  </td>
+                </tr>
+              `;
+            }).join('')
+          : `<tr><td colspan="3" class="muted">${esc(t('dashboard.noProjects'))}</td></tr>`;
 
-      pBody.querySelectorAll('.trigger-btn').forEach((btn) => {
-        btn.onclick = async () => {
-          const pkg = btn.dataset.pkg;
-          const sel = btn.parentElement.querySelector('.src-sel');
-          const r = await api('/api/v1/builds', {
-            method: 'POST',
-            body: JSON.stringify({ source: sel.value, package: pkg }),
+        pBody.querySelectorAll('.trigger-btn').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const pkg = btn.getAttribute('data-pkg');
+            const sel = btn.parentElement?.querySelector('.src-sel');
+            const r = await api('/api/v1/builds', {
+              method: 'POST',
+              body: JSON.stringify({ source: sel?.value || 'all', package: pkg }),
+            });
+            if (r.ok) {
+              showToast(t('dashboard.enqueuedToast', { intent: r.json.intent_id || '-' }), false);
+            } else {
+              showToast(t('dashboard.triggerErr', { status: r.status, error: r.json.message || r.json.error || 'error' }), true);
+            }
+            refreshAll();
           });
-          alert(r.ok ? `已入队 (intent: ${r.json.intent_id})` : `失败 (${r.status}): ${r.json.message || r.json.error}`);
-          refreshAll();
-        };
-      });
+        });
+      }
 
-      const keysRes = await api('/api/v1/keys');
       const kBody = document.getElementById('keys-body');
-      const keys = keysRes.json.keys || [];
-      kBody.innerHTML = keys.length
-        ? keys.map((k) => `
-            <tr>
-              <td>${esc(k.name)}</td>
-              <td><code>${esc(k.prefix)}...</code></td>
-              <td><code>${esc(k.scope)}</code></td>
-              <td>${k.revoked_at ? '<span class="badge err">revoked</span>' : '<span class="badge ok">active</span>'}</td>
-              <td>${k.revoked_at ? '' : `<button class="btn danger revoke-btn" data-id="${esc(k.id)}">吊销</button>`}</td>
-            </tr>
-          `).join('')
-        : '<tr><td colspan="5" class="muted">暂无 API Key。</td></tr>';
-
-      kBody.querySelectorAll('.revoke-btn').forEach((btn) => {
-        btn.onclick = async () => {
-          await api(`/api/v1/keys/${encodeURIComponent(btn.dataset.id)}`, { method: 'DELETE' });
-          refreshAll();
-        };
-      });
-
-      const buildsRes = await api('/api/v1/builds?limit=30');
-      const bBody = document.getElementById('builds-body');
-      const builds = buildsRes.json.builds || [];
-      bBody.innerHTML = builds.length
-        ? builds.map((b) => {
-            const canStop = ['waiting', 'dispatched', 'running'].includes(b.state) && b.github_job_status !== 'completed';
-            return `
+      if (kBody) {
+        kBody.innerHTML = cachedKeys.length
+          ? cachedKeys.map((k) => `
               <tr>
-                <td><code>${esc(b.source)}</code></td>
-                <td><code>${esc(b.package_url.replace('https://github.com/', ''))}</code></td>
-                <td><span class="badge">${esc(b.state)}</span></td>
-                <td><code>${esc(b.urgency || '-')}</code></td>
-                <td class="row">
-                  ${b.run_url ? `<a href="${esc(b.run_url)}" target="_blank" rel="noreferrer">Run</a>` : ''}
-                  ${canStop ? `<button class="btn danger stop-btn" data-id="${esc(b.id)}">停止</button>` : ''}
-                </td>
+                <td style="font-weight: 500;">${esc(k.name)}</td>
+                <td><code>${esc(k.prefix)}...</code></td>
+                <td><span class="src-tag">${esc(k.scope)}</span></td>
+                <td>${pillHtml(k.revoked_at ? 'revoked' : 'active')}</td>
+                <td>${k.revoked_at ? '' : `<button type="button" class="btn btn-danger btn-sm revoke-btn" data-id="${esc(k.id)}">${esc(t('dashboard.revokeBtn'))}</button>`}</td>
               </tr>
-            `;
-          }).join('')
-        : '<tr><td colspan="5" class="muted">暂无构建记录。</td></tr>';
+            `).join('')
+          : `<tr><td colspan="5" class="muted">${esc(t('dashboard.noKeys'))}</td></tr>`;
 
-      bBody.querySelectorAll('.stop-btn').forEach((btn) => {
-        btn.onclick = async () => {
-          const r = await api(`/api/v1/builds/${encodeURIComponent(btn.dataset.id)}/stop`, { method: 'POST' });
-          alert(r.ok ? `操作结果: ${JSON.stringify(r.json.results)}` : `无法停止 (${r.status}): ${r.json.message || r.json.error}`);
-          refreshAll();
-        };
-      });
+        kBody.querySelectorAll('.revoke-btn').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            await api(`/api/v1/keys/${encodeURIComponent(btn.getAttribute('data-id') || '')}`, { method: 'DELETE' });
+            showToast(t('dashboard.revokedToast'), false);
+            refreshAll();
+          });
+        });
+      }
+
+      const bBody = document.getElementById('builds-body');
+      if (bBody) {
+        bBody.innerHTML = cachedBuilds.length
+          ? cachedBuilds.map((b) => {
+              const canStop = ['waiting', 'dispatched', 'running'].includes(b.state) && b.github_job_status !== 'completed';
+              const shortRepo = String(b.package_url || '').replace(/^https?:\/\/github\.com\//i, '');
+              return `
+                <tr>
+                  <td><span class="src-tag">${esc(b.source)}</span></td>
+                  <td><code class="repo-link">${esc(shortRepo)}</code></td>
+                  <td>${pillHtml(b.state)}</td>
+                  <td><code>${esc(b.urgency || '-')}</code></td>
+                  <td>
+                    <div class="toolbar-row">
+                      ${b.run_url ? `<a href="${esc(b.run_url)}" target="_blank" rel="noreferrer" class="mono-muted" style="color: var(--accent);">${esc(t('dashboard.viewRun'))}</a>` : ''}
+                      ${canStop ? `<button type="button" class="btn btn-danger btn-sm stop-btn" data-id="${esc(b.id)}">${esc(t('dashboard.stopBtn'))}</button>` : ''}
+                    </div>
+                  </td>
+                </tr>
+              `;
+            }).join('')
+          : `<tr><td colspan="5" class="muted">${esc(t('dashboard.noBuilds'))}</td></tr>`;
+
+        bBody.querySelectorAll('.stop-btn').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const r = await api(`/api/v1/builds/${encodeURIComponent(btn.getAttribute('data-id') || '')}/stop`, { method: 'POST' });
+            if (r.ok) {
+              showToast(t('dashboard.stopOk', { result: JSON.stringify(r.json.results || 'ok') }), false);
+            } else {
+              showToast(t('dashboard.stopErr', { status: r.status, error: r.json.message || r.json.error || 'error' }), true);
+            }
+            refreshAll();
+          });
+        });
+      }
+    }
+
+    async function refreshAll() {
+      const me = await api('/api/v1/me');
+      const authNotice = document.getElementById('auth-notice');
+      const dashContent = document.getElementById('dash-content');
+      if (!me.ok) {
+        cachedMe = null;
+        if (authNotice) authNotice.style.display = 'block';
+        if (dashContent) dashContent.style.display = 'none';
+        return;
+      }
+      if (authNotice) authNotice.style.display = 'none';
+      if (dashContent) dashContent.style.display = 'block';
+      cachedMe = me.json;
+
+      const [keysRes, buildsRes] = await Promise.all([
+        api('/api/v1/keys'),
+        api('/api/v1/builds?limit=30'),
+      ]);
+      cachedKeys = keysRes.json.keys || [];
+      cachedBuilds = buildsRes.json.builds || [];
+      renderAll();
     }
 
     document.getElementById('claim-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       const msg = document.getElementById('claim-msg');
-      const pkg = document.getElementById('claim-url').value.trim();
+      const input = document.getElementById('claim-url');
+      const pkg = input?.value.trim() || '';
       const r = await api('/api/v1/projects/claim', { method: 'POST', body: JSON.stringify({ package: pkg }) });
-      msg.textContent = r.ok ? `认领成功（所在源：${(r.json.sources || []).join(', ')}）` : `认领失败：${r.json.message || r.json.error}`;
-      if (r.ok) refreshAll();
+      if (msg) {
+        msg.textContent = r.ok
+          ? t('dashboard.claimOk', { sources: (r.json.sources || []).join(', ') })
+          : t('dashboard.claimErr', { error: r.json.message || r.json.error || 'error' });
+      }
+      if (r.ok) {
+        if (input) input.value = '';
+        refreshAll();
+      }
     });
 
     document.getElementById('key-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
+      const nameInput = document.getElementById('key-name');
+      const scopeInput = document.getElementById('key-scope');
+      const ttlInput = document.getElementById('key-ttl');
       const r = await api('/api/v1/keys', {
         method: 'POST',
         body: JSON.stringify({
-          name: document.getElementById('key-name').value.trim(),
-          scope: document.getElementById('key-scope').value,
-          ttl_days: Number(document.getElementById('key-ttl').value || 90),
+          name: nameInput?.value.trim() || '',
+          scope: scopeInput?.value || 'build',
+          ttl_days: Number(ttlInput?.value || 90),
         }),
       });
       if (r.ok) {
-        document.getElementById('new-secret').style.display = 'block';
-        document.getElementById('new-secret-val').textContent = r.json.secret;
+        const box = document.getElementById('new-secret');
+        const val = document.getElementById('new-secret-val');
+        if (box) box.style.display = 'block';
+        if (val) val.textContent = r.json.secret || '';
+        if (nameInput) nameInput.value = '';
         refreshAll();
       } else {
-        alert(`创建失败：${r.json.message || r.json.error}`);
+        showToast(t('dashboard.createKeyErr', { error: r.json.message || r.json.error || 'error' }), true);
       }
+    });
+
+    document.getElementById('copy-secret-btn')?.addEventListener('click', () => {
+      const btn = document.getElementById('copy-secret-btn');
+      const val = document.getElementById('new-secret-val')?.textContent || '';
+      if (!val) return;
+      navigator.clipboard?.writeText(val).catch(() => {});
+      if (btn) {
+        btn.textContent = t('dashboard.copiedBtn');
+        setTimeout(() => {
+          btn.textContent = t('dashboard.copyBtn');
+        }, 1200);
+      }
+    });
+
+    window.addEventListener('pd:langchange', () => {
+      renderAll();
     });
 
     refreshAll();

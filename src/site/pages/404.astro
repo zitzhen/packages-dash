@@ -1,10 +1,12 @@
 ---
 import Layout from '../layouts/Layout.astro';
 ---
-<Layout title="页面不存在">
-  <div class="card" style="max-width: 480px; margin: 40px auto;">
-    <h1 style="margin-top: 0;">404</h1>
-    <p class="muted">请求的页面不存在。</p>
-    <a class="btn" href="/">返回总览</a>
+<Layout title="页面不存在" titleKey="notFound.pageTitle">
+  <div class="center-wrap">
+    <div class="center-card">
+      <h1 data-i18n="notFound.title">404</h1>
+      <p data-i18n="notFound.desc">请求的页面不存在。</p>
+      <a class="btn btn-primary" href="/" data-i18n="notFound.back">返回总览</a>
+    </div>
   </div>
 </Layout>

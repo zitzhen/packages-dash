@@ -1,99 +1,223 @@
 ---
 import Layout from '../layouts/Layout.astro';
 ---
-<Layout title="管理面板">
-  <h1>管理员面板</h1>
-  <div id="admin-error" class="card muted" style="display: none;"></div>
-
-  <div id="admin-content" style="display: none;">
-    <div class="card">
-      <h2 style="margin-top: 0; font-size: 1.1rem;">全量项目配额</h2>
-      <table>
-        <thead>
-          <tr><th>项目</th><th>所有者</th><th>每小时上限</th><th>操作</th></tr>
-        </thead>
-        <tbody id="admin-projects"></tbody>
-      </table>
-    </div>
-
-    <div class="card">
-      <h2 style="margin-top: 0; font-size: 1.1rem;">活跃队列</h2>
-      <table>
-        <thead>
-          <tr><th>源</th><th>软件包</th><th>状态</th><th>提交者</th></tr>
-        </thead>
-        <tbody id="admin-queue"></tbody>
-      </table>
-    </div>
-
-    <div class="card">
-      <h2 style="margin-top: 0; font-size: 1.1rem;">近期审计日志</h2>
-      <table>
-        <thead>
-          <tr><th>时间</th><th>操作者</th><th>动作</th><th>目标</th><th>详情</th></tr>
-        </thead>
-        <tbody id="admin-audit"></tbody>
-      </table>
+<Layout title="管理面板" titleKey="admin.pageTitle" activeNav="admin">
+  <div class="page-head">
+    <div>
+      <h1 class="page-title" data-i18n="admin.title">管理员面板</h1>
+      <p class="page-desc" data-i18n="admin.desc">调整全量项目每小时构建上限、监控全局活跃队列与近期审计日志。</p>
     </div>
   </div>
 
+  <div id="admin-toast" class="toast-bar" style="display: none;" role="status" aria-live="polite">
+    <span id="admin-toast-text"></span>
+    <button id="admin-toast-dismiss" type="button" class="btn btn-secondary btn-sm" data-i18n="dashboard.dismiss">关闭</button>
+  </div>
+
+  <div id="admin-error" class="panel" style="display: none;">
+    <div class="panel-body muted" id="admin-error-text"></div>
+  </div>
+
+  <div id="admin-content" style="display: none;">
+    <section class="panel">
+      <div class="panel-head">
+        <h2 class="panel-title" data-i18n="admin.quotasTitle">全量项目配额</h2>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th data-i18n="admin.colProject">项目</th>
+              <th data-i18n="admin.colOwner">所有者</th>
+              <th data-i18n="admin.colLimit">每小时上限</th>
+              <th data-i18n="admin.colAction">操作</th>
+            </tr>
+          </thead>
+          <tbody id="admin-projects"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2 class="panel-title" data-i18n="admin.queueTitle">活跃队列</h2>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th data-i18n="admin.colSource">软件源</th>
+              <th data-i18n="admin.colPkg">软件包</th>
+              <th data-i18n="admin.colState">状态</th>
+              <th data-i18n="admin.colSubmitter">提交者</th>
+            </tr>
+          </thead>
+          <tbody id="admin-queue"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2 class="panel-title" data-i18n="admin.auditTitle">近期审计日志</h2>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th data-i18n="admin.colTime">时间</th>
+              <th data-i18n="admin.colActor">操作者</th>
+              <th data-i18n="admin.colAuditAction">动作</th>
+              <th data-i18n="admin.colTarget">目标</th>
+              <th data-i18n="admin.colDetail">详情</th>
+            </tr>
+          </thead>
+          <tbody id="admin-audit"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
   <script>
+    import { t, translateStatus } from '../lib/i18n.js';
+
     function esc(s) {
       return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    function pillHtml(stateKey) {
+      const lower = String(stateKey || '').toLowerCase();
+      const cls = ['idle', 'published', 'active'].includes(lower)
+        ? 'ok'
+        : ['running', 'waiting', 'dispatched'].includes(lower)
+          ? 'active'
+          : ['failed', 'discarded', 'cancelled', 'revoked'].includes(lower)
+            ? 'err'
+            : 'neutral';
+      return `<span class="pill ${cls}"><span class="pill-dot"></span>${esc(translateStatus(lower))}</span>`;
+    }
+
+    function showToast(msg, isError = false) {
+      const bar = document.getElementById('admin-toast');
+      const text = document.getElementById('admin-toast-text');
+      if (!bar || !text) return;
+      text.textContent = msg;
+      bar.classList.toggle('is-err', isError);
+      bar.style.display = 'flex';
+    }
+
+    document.getElementById('admin-toast-dismiss')?.addEventListener('click', () => {
+      const bar = document.getElementById('admin-toast');
+      if (bar) bar.style.display = 'none';
+    });
+
+    let adminData = null;
+    let adminErrMsg = null;
+
+    function renderAdmin() {
+      const errPanel = document.getElementById('admin-error');
+      const errText = document.getElementById('admin-error-text');
+      const content = document.getElementById('admin-content');
+
+      if (!adminData) {
+        if (errPanel && errText) {
+          errPanel.style.display = 'block';
+          errText.textContent = adminErrMsg || t('admin.authRequired');
+        }
+        if (content) content.style.display = 'none';
+        return;
+      }
+
+      if (errPanel) errPanel.style.display = 'none';
+      if (content) content.style.display = 'block';
+
+      const pBody = document.getElementById('admin-projects');
+      const projects = adminData.projects || [];
+      if (pBody) {
+        pBody.innerHTML = projects.length
+          ? projects.map((p) => {
+              const shortRepo = String(p.package_url || '').replace(/^https?:\/\/github\.com\//i, '');
+              return `
+                <tr>
+                  <td><code class="repo-link">${esc(shortRepo)}</code></td>
+                  <td class="mono-muted">@${esc(p.owner_login)}</td>
+                  <td><input class="input limit-input" type="number" min="1" max="100" value="${esc(p.hourly_limit)}" data-id="${esc(p.id)}" style="width: 84px; padding: 4px 8px;" /></td>
+                  <td><button type="button" class="btn btn-primary btn-sm save-limit" data-id="${esc(p.id)}" data-pkg="${esc(shortRepo)}">${esc(t('admin.saveBtn'))}</button></td>
+                </tr>
+              `;
+            }).join('')
+          : `<tr><td colspan="4" class="muted">${esc(t('admin.noProjects'))}</td></tr>`;
+
+        pBody.querySelectorAll('.save-limit').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const id = btn.getAttribute('data-id') || '';
+            const pkg = btn.getAttribute('data-pkg') || '';
+            const input = btn.closest('tr')?.querySelector('.limit-input');
+            const limit = Number(input?.value || 5);
+            const r = await fetch(`/api/v1/admin/projects/${encodeURIComponent(id)}`, {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ hourly_limit: limit }),
+            });
+            if (r.ok) {
+              const item = projects.find((x) => String(x.id) === String(id));
+              if (item) item.hourly_limit = limit;
+              showToast(t('admin.saveOk', { pkg, limit }), false);
+            } else {
+              showToast(t('admin.saveErr'), true);
+            }
+          });
+        });
+      }
+
+      const qBody = document.getElementById('admin-queue');
+      const activeReqs = adminData.active_requests || [];
+      if (qBody) {
+        qBody.innerHTML = activeReqs.length
+          ? activeReqs.map((r) => `
+              <tr>
+                <td><span class="src-tag">${esc(r.source)}</span></td>
+                <td><code class="repo-link">${esc(String(r.package_url || '').replace(/^https?:\/\/github\.com\//i, ''))}</code></td>
+                <td>${pillHtml(r.state)}</td>
+                <td class="mono-muted">@${esc(r.user_login)}</td>
+              </tr>
+            `).join('')
+          : `<tr><td colspan="4" class="muted">${esc(t('admin.noQueue'))}</td></tr>`;
+      }
+
+      const aBody = document.getElementById('admin-audit');
+      const audit = adminData.audit_log || [];
+      if (aBody) {
+        aBody.innerHTML = audit.length
+          ? audit.map((a) => `
+              <tr>
+                <td class="mono-muted">${esc(new Date(a.at * 1000).toISOString())}</td>
+                <td>${esc(a.actor)}</td>
+                <td><code>${esc(a.action)}</code></td>
+                <td><code>${esc(a.target)}</code></td>
+                <td class="mono-muted" style="word-break: break-all;">${esc(a.detail || '-')}</td>
+              </tr>
+            `).join('')
+          : `<tr><td colspan="5" class="muted">${esc(t('admin.noAudit'))}</td></tr>`;
+      }
     }
 
     async function loadAdmin() {
       const res = await fetch('/api/v1/admin/overview');
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        const err = document.getElementById('admin-error');
-        err.style.display = 'block';
-        err.textContent = data.message || '需要管理员身份登录。';
-        return;
+        adminData = null;
+        adminErrMsg = data.message || null;
+      } else {
+        adminData = data;
+        adminErrMsg = null;
       }
-      document.getElementById('admin-content').style.display = 'block';
-
-      const pBody = document.getElementById('admin-projects');
-      pBody.innerHTML = (data.projects || []).map((p) => `
-        <tr>
-          <td><code>${esc(p.package_url)}</code></td>
-          <td>@${esc(p.owner_login)}</td>
-          <td><input type="number" min="1" max="100" value="${esc(p.hourly_limit)}" data-id="${esc(p.id)}" class="limit-input" style="width: 80px;" /></td>
-          <td><button class="btn save-limit" data-id="${esc(p.id)}">保存</button></td>
-        </tr>
-      `).join('');
-
-      pBody.querySelectorAll('.save-limit').forEach((btn) => {
-        btn.onclick = async () => {
-          const input = btn.closest('tr').querySelector('.limit-input');
-          const r = await fetch(`/api/v1/admin/projects/${encodeURIComponent(btn.dataset.id)}`, {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ hourly_limit: Number(input.value) }),
-          });
-          alert(r.ok ? '已更新配额' : '更新失败');
-        };
-      });
-
-      document.getElementById('admin-queue').innerHTML = (data.active_requests || []).map((r) => `
-        <tr>
-          <td><code>${esc(r.source)}</code></td>
-          <td><code>${esc(r.package_url)}</code></td>
-          <td><span class="badge">${esc(r.state)}</span></td>
-          <td>@${esc(r.user_login)}</td>
-        </tr>
-      `).join('') || '<tr><td colspan="4" class="muted">当前无活跃请求</td></tr>';
-
-      document.getElementById('admin-audit').innerHTML = (data.audit_log || []).map((a) => `
-        <tr>
-          <td><code>${esc(new Date(a.at * 1000).toISOString())}</code></td>
-          <td>${esc(a.actor)}</td>
-          <td><code>${esc(a.action)}</code></td>
-          <td><code>${esc(a.target)}</code></td>
-          <td><code style="word-break: break-all;">${esc(a.detail || '-')}</code></td>
-        </tr>
-      `).join('');
+      renderAdmin();
     }
+
+    window.addEventListener('pd:langchange', () => {
+      renderAdmin();
+    });
 
     loadAdmin();
   </script>

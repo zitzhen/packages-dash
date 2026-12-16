@@ -1,137 +1,193 @@
 ---
+import '../styles/tokens.css';
+
 interface Props {
   title: string;
+  titleKey?: string;
   description?: string;
+  activeNav?: 'overview' | 'dashboard' | 'admin' | 'docs' | 'login' | '';
 }
 
-const { title, description = 'Developer dashboard and build scheduler for ZGS, ZSS, and KSS APT repositories.' } = Astro.props;
+const {
+  title,
+  titleKey = '',
+  description = 'Developer dashboard and build scheduler for ZGS, ZSS, and KSS APT repositories.',
+  activeNav = '',
+} = Astro.props;
 ---
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-color-mode="dark">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content={description} />
     <title>{title} · packages-dash</title>
-    <style is:global>
-      :root {
-        --bg: #0b0f17;
-        --panel: #131a26;
-        --border: #243044;
-        --text: #e6edf7;
-        --muted: #92a2bd;
-        --accent: #4f9cff;
-        --ok: #34d399;
-        --warn: #fbbf24;
-        --err: #f87171;
-        --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      }
-      * { box-sizing: border-box; }
-      body {
-        margin: 0;
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-        background: var(--bg);
-        color: var(--text);
-        line-height: 1.55;
-      }
-      a { color: var(--accent); text-decoration: none; }
-      a:hover { text-decoration: underline; }
-      header {
-        border-bottom: 1px solid var(--border);
-        background: #0e1420;
-      }
-      .nav {
-        max-width: 1040px;
-        margin: 0 auto;
-        padding: 14px 20px;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 16px;
-        flex-wrap: wrap;
-      }
-      .brand { font-weight: 700; font-size: 1.05rem; color: var(--text); letter-spacing: 0.02em; }
-      .nav-links { display: flex; gap: 18px; align-items: center; font-size: 0.92rem; }
-      main {
-        max-width: 1040px;
-        margin: 0 auto;
-        padding: 28px 20px 64px;
-      }
-      .card {
-        background: var(--panel);
-        border: 1px solid var(--border);
-        border-radius: 10px;
-        padding: 18px 20px;
-        margin-bottom: 18px;
-      }
-      .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
-      .btn {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        background: var(--accent);
-        color: #07101e;
-        font-weight: 600;
-        border: none;
-        border-radius: 6px;
-        padding: 8px 14px;
-        cursor: pointer;
-        font-size: 0.9rem;
-      }
-      .btn.secondary { background: transparent; color: var(--text); border: 1px solid var(--border); }
-      .btn.danger { background: #3b1820; color: var(--err); border: 1px solid #6b2532; }
-      .btn:disabled { opacity: 0.5; cursor: not-allowed; }
-      input, select {
-        background: #0b1019;
-        color: var(--text);
-        border: 1px solid var(--border);
-        border-radius: 6px;
-        padding: 8px 10px;
-        font-size: 0.92rem;
-      }
-      table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
-      th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
-      th { color: var(--muted); font-weight: 600; }
-      code, pre { font-family: var(--mono); }
-      pre {
-        background: #090d14;
-        border: 1px solid var(--border);
-        border-radius: 8px;
-        padding: 14px;
-        overflow-x: auto;
-        font-size: 0.85rem;
-      }
-      .badge {
-        display: inline-block;
-        padding: 2px 8px;
-        border-radius: 999px;
-        font-size: 0.78rem;
-        font-weight: 600;
-        background: #1c273b;
-        color: var(--muted);
-      }
-      .badge.ok { background: #103227; color: var(--ok); }
-      .badge.warn { background: #372a0f; color: var(--warn); }
-      .badge.err { background: #3b1820; color: var(--err); }
-      .muted { color: var(--muted); }
-      .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
-    </style>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script is:inline>
+      (() => {
+        try {
+          const saved = localStorage.getItem('pd_theme');
+          const mode =
+            saved === 'light' || saved === 'dark'
+              ? saved
+              : window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches
+                ? 'light'
+                : 'dark';
+          document.documentElement.dataset.colorMode = mode;
+        } catch {
+          document.documentElement.dataset.colorMode = 'dark';
+        }
+      })();
+    </script>
   </head>
-  <body>
-    <header>
-      <nav class="nav">
-        <a class="brand" href="/">packages-dash</a>
-        <div class="nav-links">
-          <a href="/">总览</a>
-          <a href="/dashboard/">控制台</a>
-          <a href="/admin/">管理</a>
-          <a href="/docs/api/">API 文档</a>
-          <a href="/login/">登录</a>
+  <body data-title-key={titleKey}>
+    <div class="telemetry-strip">
+      <div class="container telemetry-inner">
+        <div id="telemetry-sources" class="tel-group">
+          <span class="tel-item" data-i18n="telemetry.loading">正在连接软件源状态...</span>
         </div>
-      </nav>
+        <span>dash.zitzhen.cn</span>
+      </div>
+    </div>
+
+    <header class="site-header">
+      <div class="container header-inner">
+        <div class="header-left">
+          <a class="brand" href="/">
+            <span class="brand-mark">PD</span>
+            <span>packages-dash</span>
+            <span class="brand-sub">ZIT Studio</span>
+          </a>
+
+          <nav class="primary-nav" aria-label="Primary">
+            <a class:list={['nav-link', { active: activeNav === 'overview' }]} href="/" data-i18n="nav.overview">总览</a>
+            <a class:list={['nav-link', { active: activeNav === 'dashboard' }]} href="/dashboard/" data-i18n="nav.dashboard">控制台</a>
+            <a class:list={['nav-link', { active: activeNav === 'admin' }]} href="/admin/" data-i18n="nav.admin">管理</a>
+            <a class:list={['nav-link', { active: activeNav === 'docs' }]} href="/docs/api/" data-i18n="nav.docs">API 文档</a>
+            <a class:list={['nav-link', { active: activeNav === 'login' }]} href="/login/" data-i18n="nav.login">登录</a>
+          </nav>
+        </div>
+
+        <div class="header-controls">
+          <div class="rocker" role="group" data-i18n-aria="theme.aria" aria-label="切换浅色或深色主题">
+            <button type="button" class="rocker-btn" data-theme-opt="light">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="4" />
+                <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
+              </svg>
+              <span data-i18n="theme.light">浅色</span>
+            </button>
+            <button type="button" class="rocker-btn" data-theme-opt="dark">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+              </svg>
+              <span data-i18n="theme.dark">深色</span>
+            </button>
+          </div>
+
+          <div class="rocker" role="group" data-i18n-aria="lang.aria" aria-label="切换界面语言">
+            <button type="button" class="rocker-btn" data-lang-opt="zh-CN">简</button>
+            <button type="button" class="rocker-btn" data-lang-opt="en">EN</button>
+            <button type="button" class="rocker-btn" data-lang-opt="zh-TW">繁</button>
+          </div>
+        </div>
+      </div>
     </header>
-    <main>
-      <slot />
+
+    <main class="site-main">
+      <div class="container">
+        <slot />
+      </div>
     </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <span data-i18n="footer.left">ZIT Studio · APT 构建调度中心</span>
+        <span class="mono-muted" data-i18n="footer.right">GPL-3.0-only · dash.zitzhen.cn</span>
+      </div>
+    </footer>
+
+    <script>
+      import { applyI18n, setLocale, t } from '../lib/i18n.js';
+
+      function esc(s) {
+        return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      }
+
+      function syncThemeButtons() {
+        const mode = document.documentElement.dataset.colorMode || 'dark';
+        document.querySelectorAll('[data-theme-opt]').forEach((btn) => {
+          const active = btn.getAttribute('data-theme-opt') === mode;
+          btn.classList.toggle('active', active);
+          btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+      }
+
+      document.querySelectorAll('[data-theme-opt]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const mode = btn.getAttribute('data-theme-opt') === 'light' ? 'light' : 'dark';
+          document.documentElement.dataset.colorMode = mode;
+          try {
+            localStorage.setItem('pd_theme', mode);
+          } catch {
+            // ignore storage errors
+          }
+          syncThemeButtons();
+        });
+      });
+
+      document.querySelectorAll('[data-lang-opt]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const lang = btn.getAttribute('data-lang-opt');
+          if (lang) setLocale(lang);
+        });
+      });
+
+      let cachedTelemetry = null;
+
+      function renderTelemetry() {
+        const host = document.getElementById('telemetry-sources');
+        if (!host) return;
+        if (!cachedTelemetry) {
+          host.innerHTML = `<span class="tel-item">${esc(t('telemetry.unavailable'))}</span>`;
+          return;
+        }
+        const sources = cachedTelemetry.sources || [];
+        const totalQueue = sources.reduce((sum, s) => sum + Number(s.waiting_count || 0), 0);
+        const items = sources.map((s) => {
+          const active = s.active_batch;
+          const dotCls = active ? 'tel-dot active' : 'tel-dot';
+          const valCls = active ? 'tel-val-active' : 'tel-val-ok';
+          const stateText = active ? String(active.state || 'running').toUpperCase() : 'IDLE';
+          return `<span class="tel-item"><span class="${dotCls}"></span>${esc(String(s.source || '').toUpperCase())} <span class="${valCls}">${esc(stateText)}</span></span>`;
+        });
+        items.push(`<span class="tel-item">${esc(t('telemetry.queue'))}: ${totalQueue}</span>`);
+        host.innerHTML = items.join('');
+      }
+
+      async function loadTelemetry() {
+        try {
+          const res = await fetch('/api/v1/status');
+          if (!res.ok) throw new Error('status error');
+          cachedTelemetry = await res.json();
+        } catch {
+          cachedTelemetry = null;
+        }
+        renderTelemetry();
+      }
+
+      window.addEventListener('pd:langchange', () => {
+        if (cachedTelemetry) renderTelemetry();
+      });
+
+      syncThemeButtons();
+      applyI18n();
+      loadTelemetry();
+    </script>
   </body>
 </html>
