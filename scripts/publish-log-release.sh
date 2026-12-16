@@ -97,11 +97,13 @@ fi
 # follow a log back to its run, so they are configurable rather than hard-coded:
 # the same script publishes logs for any repository that mirrors them.
 source_repo="${SOURCE_REPO:-zitzhen/zhento-Software-Source}"
+source_label="${SOURCE_LABEL:-$source_repo}"
+workflow_repo="${WORKFLOW_REPO:-${GITHUB_REPOSITORY:-$source_repo}}"
 apt_repo_url="${APT_REPO_URL:-https://apt.zhento.zitzhen.cn}"
 
-body="Build logs and binary packages of the zhento-Software-Source publish run archived in \`$run_dir/\`.
+body="Build logs and binary packages of the $source_label publish run archived in \`$run_dir/\`.
 
-- Build run: https://github.com/$source_repo/actions/runs/$run_id
+- Build run: https://github.com/$workflow_repo/actions/runs/$run_id
 - Browsable copy: $apt_repo_url/log/$run_dir/"
 
 if [[ -n "$deb_names" ]]; then

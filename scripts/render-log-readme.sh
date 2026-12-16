@@ -19,6 +19,7 @@ slug="$2"
 # so they come from the caller instead of being hard-coded here: the same script
 # serves any repository that mirrors its logs.
 SOURCE_REPO="${SOURCE_REPO:-zitzhen/zhento-Software-Source}"
+SOURCE_LABEL="${SOURCE_LABEL:-$SOURCE_REPO}"
 APT_REPO_URL="${APT_REPO_URL:-https://apt.zhento.zitzhen.cn}"
 
 if [[ ! -d "$repo_root/.git" ]]; then
@@ -37,9 +38,9 @@ mapfile -t run_dirs < <(
 )
 
 {
-  printf '# zhento-Software-Source build logs\n\n'
+  printf '# %s build logs\n\n' "$SOURCE_LABEL"
   printf 'Build logs of every publish run of\n'
-  printf '[zhento-Software-Source](https://github.com/%s), the apt repository\n' "$SOURCE_REPO"
+  printf '[%s](https://github.com/%s), the apt repository\n' "$SOURCE_LABEL" "$SOURCE_REPO"
   printf 'published at <%s>.\n\n' "$APT_REPO_URL"
   printf 'Each directory is one publish run, named `<date>-<run-id>` in UTC, and\n'
   printf 'contains one `<owner>-<repo>.log` per package built in that run. Nothing\n'
