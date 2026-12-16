@@ -349,8 +349,8 @@ jobs:
 
           (
             cd "$RUNNER_TEMP/log-repo"
-            git config user.name "packages-dash[bot]"
-            git config user.email "packages-dash[bot]@users.noreply.github.com"
+            git config user.name "zhen-dash-log[bot]"
+            git config user.email "369082316+zhen-dash-log[bot]@users.noreply.github.com"
             git add -A
             if ! git diff --cached --quiet; then
               git commit --quiet -m "logs: archive build logs for ${run_dir}"
@@ -358,5 +358,5 @@ jobs:
             fi
           )
 
-          ./scripts/publish-log-release.sh \
+          WORKFLOW_REPO="${{ github.repository }}" ./scripts/publish-log-release.sh \
             "$LOG_REPO" "$run_dir" "$RUNNER_TEMP/log-repo" "$token" "$RUNNER_TEMP/packages"
