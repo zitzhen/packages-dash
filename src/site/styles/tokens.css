@@ -38,9 +38,6 @@ html[data-color-mode="light"] {
   --switch-bg: #E2E6E0;
   --switch-active-bg: #F7F8F6;
   --switch-active-fg: #1B1E1C;
-  --brand-mark-bg: #D4491F;
-  --brand-mark-fg: #FFFFFF;
-  --brand-mark-border: transparent;
   --seg-empty: #E2E6E0;
   --module-top: #1B1E1C;
 }
@@ -80,9 +77,6 @@ html[data-color-mode="dark"] {
   --switch-bg: #101317;
   --switch-active-bg: #262C37;
   --switch-active-fg: #F0A500;
-  --brand-mark-bg: rgba(240, 165, 0, 0.12);
-  --brand-mark-fg: #F0A500;
-  --brand-mark-border: #F0A500;
   --seg-empty: #222730;
   --module-top: #465061;
 }
@@ -256,18 +250,12 @@ pre {
   text-decoration: none;
 }
 
-.brand-mark {
-  width: 24px;
-  height: 24px;
-  border-radius: var(--radius-sm);
-  background: var(--brand-mark-bg);
-  color: var(--brand-mark-fg);
-  border: 1px solid var(--brand-mark-border);
-  display: inline-grid;
-  place-items: center;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 600;
+.brand-logo {
+  width: 28px;
+  height: 28px;
+  display: block;
+  flex-shrink: 0;
+  object-fit: contain;
 }
 
 .brand-sub {
