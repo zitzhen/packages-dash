@@ -1,12 +1,21 @@
 ---
 import Layout from '../layouts/Layout.astro';
 ---
-<Layout title="登录">
-  <div class="card" style="max-width: 480px; margin: 40px auto;">
-    <h1 style="margin-top: 0;">使用 GitHub 登录</h1>
-    <p class="muted">
-      通过 GitHub OAuth 认证身份后，可认领你具有 <code>admin</code> 或 <code>maintain</code> 权限的软件包，并自助签发 API Key 触发构建。
-    </p>
-    <a class="btn" href="/api/auth/login">通过 GitHub 登录</a>
+<Layout title="登录" titleKey="login.pageTitle" activeNav="login">
+  <div class="center-wrap">
+    <div class="center-card">
+      <h1 data-i18n="login.title">使用 GitHub 登录</h1>
+      <p data-i18n="login.desc">
+        通过 GitHub OAuth 认证身份后，可认领你具有 admin 或 maintain 权限的软件包，并自助签发 API Key 触发构建。
+      </p>
+      <div class="perm-list">
+        <span>01 · <span data-i18n="login.p1">自动校验你对目标 GitHub 仓库的 admin 或 maintain 权限</span></span>
+        <span>02 · <span data-i18n="login.p2">自助签发带权限范围（build / read）与有效期的 API Key</span></span>
+        <span>03 · <span data-i18n="login.p3">支持随时取消排队或丢弃构建中的产物</span></span>
+      </div>
+      <a class="btn btn-primary" href="/api/auth/login" style="width: 100%; padding: 9px 14px;" data-i18n="login.btn">
+        通过 GitHub 登录
+      </a>
+    </div>
   </div>
 </Layout>
