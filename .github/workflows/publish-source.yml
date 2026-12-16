@@ -331,11 +331,21 @@ jobs:
           LOG_APP_KEY: ${{ secrets.LOG_APP_KEY }}
         run: |
           token="$(APP_KEY="$LOG_APP_KEY" ./scripts/github-app-token.sh "$APP_ID" "$APP_INSTALLATION_ID")"
+          echo "::add-mask::$token"
           run_dir="$(./scripts/log-run-dir.sh "${{ github.run_id }}")"
 
-          git clone "https://x-access-token:${token}@github.com/${LOG_REPO}.git" "$RUNNER_TEMP/log-repo"
-          ./scripts/stage-log-repo.sh "$RUNNER_TEMP/logs" "$RUNNER_TEMP/log-repo" "$run_dir"
-          ./scripts/render-log-readme.sh "$RUNNER_TEMP/log-repo" "$APT_REPO_URL" "$SOURCE_REPO" > "$RUNNER_TEMP/log-repo/README.md"
+          git clone --quiet "https://x-access-token:${token}@github.com/${LOG_REPO}.git" "$RUNNER_TEMP/log-repo"
+          git -C "$RUNNER_TEMP/log-repo" remote set-url origin "https://github.com/${LOG_REPO}.git"
+
+          ./scripts/stage-log-repo.sh "$RUNNER_TEMP/log-repo" "$RUNNER_TEMP/logs" "$run_dir"
+          ./scripts/render-log-readme.sh "$RUNNER_TEMP/log-repo" "$LOG_REPO"
+
+          leaked="$(git -C "$RUNNER_TEMP/log-repo" status --porcelain --untracked-files=all | grep -E '\.deb$' || true)"
+          if [[ -n "$leaked" ]]; then
+            echo "::error::.deb files must not be staged in the log repository"
+            printf '%s\n' "$leaked"
+            exit 1
+          fi
 
           (
             cd "$RUNNER_TEMP/log-repo"
@@ -343,11 +353,10 @@ jobs:
             git config user.email "packages-dash[bot]@users.noreply.github.com"
             git add -A
             if ! git diff --cached --quiet; then
-              git commit -m "Archive build logs for ${run_dir}"
-              git push origin HEAD
+              git commit --quiet -m "logs: archive build logs for ${run_dir}"
+              git push --quiet "https://x-access-token:${token}@github.com/${LOG_REPO}.git" HEAD:main
             fi
           )
 
-          GH_TOKEN="$token" ./scripts/publish-log-release.sh \
-            "$LOG_REPO" "$run_dir" "$RUNNER_TEMP/logs" "$RUNNER_TEMP/packages" \
-            "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          ./scripts/publish-log-release.sh \
+            "$LOG_REPO" "$run_dir" "$RUNNER_TEMP/log-repo" "$token" "$RUNNER_TEMP/packages"
