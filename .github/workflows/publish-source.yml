@@ -330,10 +330,7 @@ jobs:
           APP_INSTALLATION_ID: ${{ vars.LOG_APP_INSTALLATION_ID }}
           LOG_APP_KEY: ${{ secrets.LOG_APP_KEY }}
         run: |
-          key_file="$(mktemp)"
-          trap 'rm -f "$key_file"' EXIT
-          printf '%s\n' "$LOG_APP_KEY" > "$key_file"
-          token="$(./scripts/github-app-token.sh "$APP_ID" "$APP_INSTALLATION_ID" "$key_file")"
+          token="$(APP_KEY="$LOG_APP_KEY" ./scripts/github-app-token.sh "$APP_ID" "$APP_INSTALLATION_ID")"
           run_dir="$(./scripts/log-run-dir.sh "${{ github.run_id }}")"
 
           git clone "https://x-access-token:${token}@github.com/${LOG_REPO}.git" "$RUNNER_TEMP/log-repo"
