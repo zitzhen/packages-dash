@@ -1,92 +1,214 @@
 ---
 import Layout from '../layouts/Layout.astro';
 ---
-<Layout title="总览">
-  <h1>APT 软件源构建总览</h1>
-  <p class="muted">实时展示 ZGS、ZSS、KSS 三个软件源的构建批次与排队队列。</p>
-
-  <div id="sources-grid" class="grid">
-    <div class="card muted">正在加载软件源状态...</div>
-  </div>
-
-  <div class="card" style="margin-top: 24px;">
-    <div class="row" style="justify-content: space-between; margin-bottom: 12px;">
-      <h2 style="margin: 0; font-size: 1.1rem;">已收录软件包</h2>
-      <select id="source-filter" aria-label="按软件源筛选">
-        <option value="all">全部源 (all)</option>
-        <option value="zgs">ZGS</option>
-        <option value="zss">ZSS</option>
-        <option value="kss">KSS</option>
-      </select>
+<Layout title="总览" titleKey="overview.pageTitle" activeNav="overview">
+  <div class="page-head">
+    <div>
+      <h1 class="page-title" data-i18n="overview.title">APT 软件源构建总览</h1>
+      <p class="page-desc" data-i18n="overview.desc">实时展示 ZGS、ZSS、KSS 三个软件源的构建批次、排队队列与已收录软件包。</p>
     </div>
-    <table>
-      <thead>
-        <tr><th>软件源</th><th>仓库</th><th>Ref</th><th>状态</th></tr>
-      </thead>
-      <tbody id="packages-body">
-        <tr><td colspan="4" class="muted">正在加载...</td></tr>
-      </tbody>
-    </table>
+    <span class="head-badge" data-i18n="overview.synced">实时 · Cloudflare Edge</span>
   </div>
+
+  <section id="sources-grid" class="sources-grid">
+    <article class="source-card muted" data-i18n="overview.loadingSources">正在加载软件源状态...</article>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <div class="panel-title-wrap">
+        <h2 class="panel-title" data-i18n="overview.indexedTitle">已收录软件包</h2>
+        <span class="panel-sub" data-i18n="overview.indexedSub">由各源仓库 Software.list 控制</span>
+      </div>
+      <div class="toolbar-row">
+        <div id="source-filter-group" class="filter-group" role="group" aria-label="Source filter">
+          <button type="button" class="filter-btn active" data-source="all">all</button>
+          <button type="button" class="filter-btn" data-source="zgs">zgs</button>
+          <button type="button" class="filter-btn" data-source="zss">zss</button>
+          <button type="button" class="filter-btn" data-source="kss">kss</button>
+        </div>
+        <input
+          id="pkg-search"
+          class="input"
+          type="search"
+          data-i18n-placeholder="overview.searchPlaceholder"
+          placeholder="搜索仓库名或 ref..."
+          style="width: 210px;"
+        />
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th data-i18n="overview.colSource">软件源</th>
+            <th data-i18n="overview.colRepo">仓库</th>
+            <th data-i18n="overview.colRef">构建 Ref</th>
+            <th data-i18n="overview.colStatus">状态</th>
+          </tr>
+        </thead>
+        <tbody id="packages-body">
+          <tr><td colspan="4" class="muted" data-i18n="overview.loadingPackages">正在加载...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
 
   <script>
+    import { t, translateStatus } from '../lib/i18n.js';
+
     function esc(s) {
       return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     }
 
-    async function loadStatus() {
+    function pillHtml(stateKey) {
+      const lower = String(stateKey || 'idle').toLowerCase();
+      const cls = ['idle', 'published', 'active'].includes(lower)
+        ? 'ok'
+        : ['running', 'waiting', 'dispatched'].includes(lower)
+          ? 'active'
+          : ['failed', 'discarded', 'cancelled', 'revoked'].includes(lower)
+            ? 'err'
+            : 'neutral';
+      return `<span class="pill ${cls}"><span class="pill-dot"></span>${esc(translateStatus(lower))}</span>`;
+    }
+
+    let statusData = null;
+    let statusError = false;
+    let packagesData = null;
+    let packagesError = false;
+    let currentSource = 'all';
+    let searchQuery = '';
+
+    function renderStatus() {
       const grid = document.getElementById('sources-grid');
-      try {
-        const res = await fetch('/api/v1/status');
-        const data = await res.json();
-        grid.innerHTML = (data.sources || []).map((s) => {
-          const active = s.active_batch;
-          const badge = active ? `<span class="badge warn">${esc(active.state)}</span>` : '<span class="badge ok">idle</span>';
-          const runLink = active?.run_url ? `<a href="${esc(active.run_url)}" target="_blank" rel="noreferrer">查看当前 Run</a>` : '<span class="muted">无进行中批次</span>';
-          return `
-            <div class="card">
-              <div class="row" style="justify-content: space-between;">
-                <strong>${esc(s.label)} (${esc(s.source)})</strong>
-                ${badge}
+      if (!grid) return;
+      if (statusError) {
+        grid.innerHTML = `<article class="source-card muted">${esc(t('overview.loadSourcesErr'))}</article>`;
+        return;
+      }
+      if (!statusData) {
+        grid.innerHTML = `<article class="source-card muted">${esc(t('overview.loadingSources'))}</article>`;
+        return;
+      }
+      const list = statusData.sources || [];
+      grid.innerHTML = list.map((s) => {
+        const active = s.active_batch;
+        const stateKey = active ? active.state : 'idle';
+        const runLink = active?.run_url
+          ? `<a href="${esc(active.run_url)}" target="_blank" rel="noreferrer">${esc(t('overview.viewRun'))}</a>`
+          : `<span class="muted">${esc(t('overview.noActiveRun'))}</span>`;
+        return `
+          <article class="source-card ${active ? 'is-running' : ''}">
+            <div class="source-top">
+              <div>
+                <div class="source-code">${esc(String(s.source || '').toUpperCase())}</div>
+                <h2 class="source-title">${esc(s.label)}</h2>
               </div>
-              <p class="muted" style="margin: 8px 0;">排队中: <strong>${esc(s.waiting_count)}</strong></p>
-              <div class="row" style="justify-content: space-between; font-size: 0.85rem;">
-                ${runLink}
-                <a href="${esc(s.apt_url)}" target="_blank" rel="noreferrer">APT 源</a>
+              ${pillHtml(stateKey)}
+            </div>
+            <div class="source-metrics">
+              <div>
+                <div class="metric-label">${esc(t('overview.waiting'))}</div>
+                <div class="metric-val">${esc(s.waiting_count)}</div>
+              </div>
+              <div>
+                <div class="metric-label">${esc(t('overview.batchState'))}</div>
+                <div class="metric-val">${esc(translateStatus(stateKey))}</div>
               </div>
             </div>
-          `;
-        }).join('');
-      } catch {
-        grid.innerHTML = '<div class="card muted">无法加载实时状态。</div>';
+            <div class="source-foot">
+              ${runLink}
+              <a href="${esc(s.apt_url)}" target="_blank" rel="noreferrer">${esc(t('overview.aptRepo'))}</a>
+            </div>
+          </article>
+        `;
+      }).join('');
+    }
+
+    function renderPackages() {
+      const tbody = document.getElementById('packages-body');
+      if (!tbody) return;
+      if (packagesError) {
+        tbody.innerHTML = `<tr><td colspan="4" class="muted">${esc(t('overview.loadPackagesErr'))}</td></tr>`;
+        return;
       }
+      if (!packagesData) {
+        tbody.innerHTML = `<tr><td colspan="4" class="muted">${esc(t('overview.loadingPackages'))}</td></tr>`;
+        return;
+      }
+      const q = searchQuery.trim().toLowerCase();
+      const rows = (packagesData.packages || []).filter((p) => {
+        if (!q) return true;
+        const repo = String(p.package || '').toLowerCase();
+        const ref = String(p.ref || '').toLowerCase();
+        const src = String(p.source || '').toLowerCase();
+        return repo.includes(q) || ref.includes(q) || src.includes(q);
+      });
+      if (!rows.length) {
+        tbody.innerHTML = `<tr><td colspan="4" class="muted" style="text-align:center;padding:24px;">${esc(t('overview.emptyPackages'))}</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = rows.map((p) => {
+        const shortRepo = String(p.package || '').replace(/^https?:\/\/github\.com\//i, '');
+        const stateKey = p.in_progress ? p.active_state : 'idle';
+        return `
+          <tr>
+            <td><span class="src-tag">${esc(p.source)}</span></td>
+            <td><a class="repo-link" href="${esc(p.package)}" target="_blank" rel="noreferrer">${esc(shortRepo)}</a></td>
+            <td><code>${esc(p.ref || t('overview.defaultRef'))}</code></td>
+            <td>${pillHtml(stateKey)}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    async function loadStatus() {
+      try {
+        const res = await fetch('/api/v1/status');
+        if (!res.ok) throw new Error('status failed');
+        statusData = await res.json();
+        statusError = false;
+      } catch {
+        statusError = true;
+      }
+      renderStatus();
     }
 
     async function loadPackages(source = 'all') {
-      const tbody = document.getElementById('packages-body');
+      currentSource = source;
+      packagesData = null;
+      packagesError = false;
+      renderPackages();
       try {
         const res = await fetch(`/api/v1/packages?source=${encodeURIComponent(source)}`);
-        const data = await res.json();
-        const rows = data.packages || [];
-        if (!rows.length) {
-          tbody.innerHTML = '<tr><td colspan="4" class="muted">暂无数据</td></tr>';
-          return;
-        }
-        tbody.innerHTML = rows.map((p) => `
-          <tr>
-            <td><code>${esc(p.source)}</code></td>
-            <td><a href="${esc(p.package)}" target="_blank" rel="noreferrer">${esc(p.package.replace('https://github.com/', ''))}</a></td>
-            <td><code>${esc(p.ref || '(default)')}</code></td>
-            <td>${p.in_progress ? `<span class="badge warn">${esc(p.active_state)}</span>` : '<span class="badge ok">idle</span>'}</td>
-          </tr>
-        `).join('');
+        if (!res.ok) throw new Error('packages failed');
+        packagesData = await res.json();
+        packagesError = false;
       } catch {
-        tbody.innerHTML = '<tr><td colspan="4" class="muted">加载失败</td></tr>';
+        packagesError = true;
       }
+      renderPackages();
     }
 
-    document.getElementById('source-filter')?.addEventListener('change', (e) => {
-      loadPackages(e.target.value);
+    document.getElementById('source-filter-group')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('.filter-btn');
+      if (!btn) return;
+      const src = btn.getAttribute('data-source') || 'all';
+      document.querySelectorAll('#source-filter-group .filter-btn').forEach((b) => {
+        b.classList.toggle('active', b === btn);
+      });
+      loadPackages(src);
+    });
+
+    document.getElementById('pkg-search')?.addEventListener('input', (e) => {
+      searchQuery = e.target.value || '';
+      renderPackages();
+    });
+
+    window.addEventListener('pd:langchange', () => {
+      renderStatus();
+      renderPackages();
     });
 
     loadStatus();
