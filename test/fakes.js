@@ -1,8 +1,12 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { base64UrlEncode } from '../src/auth.js';
 
-const MIGRATION_SQL = readFileSync(new URL('../migrations/0001_init.sql', import.meta.url), 'utf8');
+const MIGRATIONS_DIR = new URL('../migrations/', import.meta.url);
+const MIGRATION_SQLS = readdirSync(MIGRATIONS_DIR)
+  .filter((name) => name.endsWith('.sql'))
+  .sort()
+  .map((name) => readFileSync(new URL(name, MIGRATIONS_DIR), 'utf8'));
 
 /**
  * Real SQLite-backed D1 stand-in using Node's built-in node:sqlite.
@@ -11,7 +15,9 @@ const MIGRATION_SQL = readFileSync(new URL('../migrations/0001_init.sql', import
 export function createFakeD1() {
   const sqlite = new DatabaseSync(':memory:');
   sqlite.exec('PRAGMA foreign_keys = ON;');
-  sqlite.exec(MIGRATION_SQL);
+  for (const sql of MIGRATION_SQLS) {
+    sqlite.exec(sql);
+  }
 
   function wrapStatement(sql, bound = []) {
     return {
