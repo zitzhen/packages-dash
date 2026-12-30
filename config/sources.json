@@ -10,7 +10,8 @@
       "sourceRepo": "zitzhen/ZGS",
       "softwareListUrl": "https://raw.githubusercontent.com/zitzhen/ZGS/main/Software.list",
       "logRepo": "zitzhen/ZGS-build-log",
-      "secretPrefix": "ZGS"
+      "secretPrefix": "ZGS",
+      "supportedArches": ["amd64", "arm64"]
     },
     {
       "id": "zss",
@@ -22,7 +23,8 @@
       "sourceRepo": "zitzhen/zhento-Software-Source",
       "softwareListUrl": "https://raw.githubusercontent.com/zitzhen/zhento-Software-Source/main/Software.list",
       "logRepo": "zitzhen/ZSS-build-History",
-      "secretPrefix": "ZSS"
+      "secretPrefix": "ZSS",
+      "supportedArches": ["amd64"]
     },
     {
       "id": "kss",
@@ -34,7 +36,8 @@
       "sourceRepo": "zitzhen/kzhento-Software-Source",
       "softwareListUrl": "https://raw.githubusercontent.com/zitzhen/kzhento-Software-Source/main/Software.list",
       "logRepo": "zitzhen/KSS-build-History",
-      "secretPrefix": "KSS"
+      "secretPrefix": "KSS",
+      "supportedArches": ["amd64"]
     }
   ]
 }

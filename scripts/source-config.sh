@@ -57,6 +57,21 @@ if [[ ! "$gpg_key_id" =~ ^[0-9A-Fa-f]{40}$ ]]; then
   exit 1
 fi
 
+supported_arches="$(jq -r 'if (.supportedArches | type) == "array" and (.supportedArches | length) > 0 then (.supportedArches | join(" ")) else empty end' <<<"$entry")"
+if [[ -z "$supported_arches" ]]; then
+  echo "Error: source '$source_id' is missing required non-empty array 'supportedArches'" >&2
+  exit 1
+fi
+for a in $supported_arches; do
+  case "$a" in
+    amd64|arm64) ;;
+    *)
+      echo "Error: source '$source_id' has unsupported architecture '$a'" >&2
+      exit 1
+      ;;
+  esac
+done
+
 printf 'SOURCE_ID=%s\n' "$source_id"
 printf 'SOURCE_LABEL=%s\n' "$label"
 printf 'APT_ORIGIN=%s\n' "$origin"
@@ -68,3 +83,4 @@ printf 'SOURCE_REPO=%s\n' "$source_repo"
 printf 'SOFTWARE_LIST_URL=%s\n' "$software_list_url"
 printf 'LOG_REPO=%s\n' "$log_repo"
 printf 'SECRET_PREFIX=%s\n' "$secret_prefix"
+printf 'SUPPORTED_ARCHES=%s\n' "$supported_arches"
