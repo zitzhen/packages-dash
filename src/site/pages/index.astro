@@ -44,11 +44,12 @@ import Layout from '../layouts/Layout.astro';
             <th data-i18n="overview.colSource">软件源</th>
             <th data-i18n="overview.colRepo">仓库</th>
             <th data-i18n="overview.colRef">构建 Ref</th>
+            <th data-i18n="overview.colArch">默认架构</th>
             <th data-i18n="overview.colStatus">状态</th>
           </tr>
         </thead>
         <tbody id="packages-body">
-          <tr><td colspan="4" class="muted" data-i18n="overview.loadingPackages">正在加载...</td></tr>
+          <tr><td colspan="5" class="muted" data-i18n="overview.loadingPackages">正在加载...</td></tr>
         </tbody>
       </table>
     </div>
@@ -98,11 +99,14 @@ import Layout from '../layouts/Layout.astro';
         const runLink = active?.run_url
           ? `<a href="${esc(active.run_url)}" target="_blank" rel="noreferrer">${esc(t('overview.viewRun'))}</a>`
           : `<span class="muted">${esc(t('overview.noActiveRun'))}</span>`;
+        const arches = Array.isArray(s.supported_arches) && s.supported_arches.length
+          ? s.supported_arches.join(' · ')
+          : 'amd64';
         return `
           <article class="source-card ${active ? 'is-running' : ''}">
             <div class="source-top">
               <div>
-                <div class="source-code">${esc(String(s.source || '').toUpperCase())}</div>
+                <div class="source-code">${esc(String(s.source || '').toUpperCase())} · ${esc(arches)}</div>
                 <h2 class="source-title">${esc(s.label)}</h2>
               </div>
               ${pillHtml(stateKey)}
@@ -130,11 +134,11 @@ import Layout from '../layouts/Layout.astro';
       const tbody = document.getElementById('packages-body');
       if (!tbody) return;
       if (packagesError) {
-        tbody.innerHTML = `<tr><td colspan="4" class="muted">${esc(t('overview.loadPackagesErr'))}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="5" class="muted">${esc(t('overview.loadPackagesErr'))}</td></tr>`;
         return;
       }
       if (!packagesData) {
-        tbody.innerHTML = `<tr><td colspan="4" class="muted">${esc(t('overview.loadingPackages'))}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="5" class="muted">${esc(t('overview.loadingPackages'))}</td></tr>`;
         return;
       }
       const q = searchQuery.trim().toLowerCase();
@@ -143,20 +147,26 @@ import Layout from '../layouts/Layout.astro';
         const repo = String(p.package || '').toLowerCase();
         const ref = String(p.ref || '').toLowerCase();
         const src = String(p.source || '').toLowerCase();
-        return repo.includes(q) || ref.includes(q) || src.includes(q);
+        const arches = (p.default_architectures || ['amd64']).join(' ').toLowerCase();
+        return repo.includes(q) || ref.includes(q) || src.includes(q) || arches.includes(q);
       });
       if (!rows.length) {
-        tbody.innerHTML = `<tr><td colspan="4" class="muted" style="text-align:center;padding:24px;">${esc(t('overview.emptyPackages'))}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="5" class="muted" style="text-align:center;padding:24px;">${esc(t('overview.emptyPackages'))}</td></tr>`;
         return;
       }
       tbody.innerHTML = rows.map((p) => {
         const shortRepo = String(p.package || '').replace(/^https?:\/\/github\.com\//i, '');
         const stateKey = p.in_progress ? p.active_state : 'idle';
+        const arches = Array.isArray(p.default_architectures) && p.default_architectures.length
+          ? p.default_architectures
+          : ['amd64'];
+        const archTags = arches.map((a) => `<span class="src-tag">${esc(a)}</span>`).join(' ');
         return `
           <tr>
             <td><span class="src-tag">${esc(p.source)}</span></td>
             <td><a class="repo-link" href="${esc(p.package)}" target="_blank" rel="noreferrer">${esc(shortRepo)}</a></td>
             <td><code>${esc(p.ref || t('overview.defaultRef'))}</code></td>
+            <td>${archTags}</td>
             <td>${pillHtml(stateKey)}</td>
           </tr>
         `;
