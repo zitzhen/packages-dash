@@ -30,6 +30,8 @@ import {
   getSources,
   isValidSourceParam,
   normalizeApiPackageUrl,
+  normalizeRequestedArches,
+  resolveTargetArches,
 } from './sources.js';
 import {
   claimProject,
@@ -48,6 +50,7 @@ import {
   listUserBuilds,
   listUserProjects,
   lookupApiKeyByHash,
+  parseBuildJobName,
   recordRejectedRequest,
   requestDiscardActiveBuild,
   revokeApiKey,
@@ -251,6 +254,7 @@ export function createWorker({ fetchImpl = fetch, now = () => Math.floor(Date.no
           ...item,
           label: src.label,
           apt_url: src.aptUrl,
+          supported_arches: [...src.supportedArches],
         };
       });
       return json({ sources: enriched });
@@ -264,14 +268,19 @@ export function createWorker({ fetchImpl = fetch, now = () => Math.floor(Date.no
       const targetIds = sourceParam === 'all' ? getSourceIds() : [sourceParam];
       const result = [];
       for (const sid of targetIds) {
+        const src = getSource(sid);
         try {
           const entries = await fetchSourceManifest(sid, { fetchImpl, kv: env.KV });
           for (const entry of entries) {
             const active = await getActiveRequest(env.DB, sid, entry.url);
+            const { arches: defaultArches } = resolveTargetArches(src, entry, null);
             result.push({
               source: sid,
               package: entry.url,
               ref: entry.ref,
+              arm64: Boolean(entry.arm64),
+              default_architectures: defaultArches,
+              supported_arches: [...src.supportedArches],
               in_progress: Boolean(active),
               active_state: active?.state ?? null,
               run_url: active?.run_url ?? null,
@@ -541,6 +550,10 @@ export function createWorker({ fetchImpl = fetch, now = () => Math.floor(Date.no
       if (!normalized.ok) {
         return errorJson(422, normalized.code, normalized.message);
       }
+      const archSpec = normalizeRequestedArches(body?.architectures);
+      if (!archSpec.ok) {
+        return errorJson(422, archSpec.code, archSpec.message);
+      }
       if (
         auth.kind === 'api_key' &&
         Array.isArray(auth.apiKey.allowed_packages) &&
@@ -558,7 +571,7 @@ export function createWorker({ fetchImpl = fetch, now = () => Math.floor(Date.no
         );
       }
 
-      // Resolve target sources and manifest entries.
+      // Resolve target sources, manifest entries, and effective architectures.
       const candidateSources = sourceParam === 'all' ? getSourceIds() : [sourceParam];
       const targets = [];
       for (const sid of candidateSources) {
@@ -570,7 +583,26 @@ export function createWorker({ fetchImpl = fetch, now = () => Math.floor(Date.no
         }
         const entry = manifest.find((m) => m.url === normalized.url);
         if (entry) {
-          targets.push({ source: sid, ref: entry.ref });
+          const src = getSource(sid);
+          const resolved = resolveTargetArches(src, entry, archSpec.arches);
+          if (sourceParam !== 'all' && resolved.unsupported.length > 0) {
+            return errorJson(
+              422,
+              'unsupported_architecture',
+              `Source "${sid}" does not support architecture(s): ${resolved.unsupported.join(', ')}`,
+              {
+                source: sid,
+                unsupported_arches: resolved.unsupported,
+                supported_arches: [...src.supportedArches],
+              },
+            );
+          }
+          targets.push({
+            source: sid,
+            ref: entry.ref,
+            architectures: resolved.arches,
+            unsupportedArches: resolved.unsupported,
+          });
         }
       }
       if (targets.length === 0) {
@@ -588,6 +620,28 @@ export function createWorker({ fetchImpl = fetch, now = () => Math.floor(Date.no
       const sourcesToDispatch = new Set();
 
       for (const target of targets) {
+        if (target.architectures.length === 0) {
+          await recordRejectedRequest(env.DB, {
+            intentId,
+            keyId: auth.apiKey?.id ?? null,
+            userId: auth.user.id,
+            projectId: project.id,
+            source: target.source,
+            packageUrl: normalized.url,
+            refSpec: target.ref,
+            architectures: archSpec.arches ?? ['amd64'],
+            errorCode: 'unsupported_architecture',
+            nowSec,
+          });
+          results.push({
+            source: target.source,
+            status: 'rejected_unsupported_arch',
+            error: 'unsupported_architecture',
+            unsupported_arches: target.unsupportedArches,
+          });
+          continue;
+        }
+
         // 1. Check active duplicate first (urgent does NOT override in-progress).
         const active = await getActiveRequest(env.DB, target.source, normalized.url);
         if (active) {
@@ -599,6 +653,7 @@ export function createWorker({ fetchImpl = fetch, now = () => Math.floor(Date.no
             source: target.source,
             packageUrl: normalized.url,
             refSpec: target.ref,
+            architectures: target.architectures,
             errorCode: 'build_in_progress',
             nowSec,
           });
@@ -638,6 +693,7 @@ export function createWorker({ fetchImpl = fetch, now = () => Math.floor(Date.no
               source: target.source,
               packageUrl: normalized.url,
               refSpec: target.ref,
+              architectures: target.architectures,
               urgency,
               urgencyCommit,
               urgencyCheckedAt,
@@ -657,7 +713,7 @@ export function createWorker({ fetchImpl = fetch, now = () => Math.floor(Date.no
           isUrgent = true;
         }
 
-        // 3. Atomic enqueue (protects against race conditions).
+        // 3. Atomic enqueue (protects against race conditions; 1 quota charge per request).
         const enq = await enqueueBuildRequest(env.DB, {
           intentId,
           keyId: auth.apiKey?.id ?? null,
@@ -666,6 +722,7 @@ export function createWorker({ fetchImpl = fetch, now = () => Math.floor(Date.no
           source: target.source,
           packageUrl: normalized.url,
           refSpec: target.ref,
+          architectures: target.architectures,
           hourlyLimit: project.hourly_limit,
           isUrgent,
           urgency,
@@ -701,13 +758,20 @@ export function createWorker({ fetchImpl = fetch, now = () => Math.floor(Date.no
           actor: auth.user.login,
           action: 'build.enqueued',
           target: enq.request.id,
-          detail: { source: target.source, package_url: normalized.url, is_urgent: isUrgent, urgency },
+          detail: {
+            source: target.source,
+            package_url: normalized.url,
+            architectures: target.architectures,
+            is_urgent: isUrgent,
+            urgency,
+          },
           nowSec,
         });
         results.push({
           source: target.source,
           id: enq.request.id,
           status: 'waiting',
+          architectures: target.architectures,
           is_urgent: isUrgent,
           urgency,
           urgency_commit: urgencyCommit,
@@ -735,11 +799,21 @@ export function createWorker({ fetchImpl = fetch, now = () => Math.floor(Date.no
         );
       }
 
-      return errorJson(409, 'build_in_progress', 'A build for this package is already active', {
-        intent_id: intentId,
-        results,
-        run_url: results[0]?.run_url ?? null,
-      });
+      const firstInProgress = results.find((r) => r.status === 'rejected_in_progress');
+      if (firstInProgress) {
+        return errorJson(409, 'build_in_progress', 'A build for this package is already active', {
+          intent_id: intentId,
+          results,
+          run_url: firstInProgress.run_url ?? null,
+        });
+      }
+
+      return errorJson(
+        422,
+        'unsupported_architecture',
+        'Requested architecture is not supported by any target source',
+        { intent_id: intentId, results },
+      );
     }
 
     // Get build detail by request id or intent id
@@ -810,12 +884,19 @@ export function createWorker({ fetchImpl = fetch, now = () => Math.floor(Date.no
               jobStatus = 'completed';
               await updateRequestJobStatus(env.DB, row.id, { status: 'completed', nowSec });
             } else {
-              const buildJob = jobs.find((j) => j.name === `Build ${row.package_url}`);
-              if (buildJob) {
-                jobStatus = buildJob.status;
+              const buildJobs = jobs.filter((j) => parseBuildJobName(j.name)?.packageUrl === row.package_url);
+              if (buildJobs.length > 0) {
+                const expectedCount = Math.max(
+                  1,
+                  Array.isArray(row.architectures) ? row.architectures.length : 1,
+                );
+                const allCompleted =
+                  buildJobs.length >= expectedCount && buildJobs.every((j) => j.status === 'completed');
+                const anyStarted = buildJobs.some((j) => j.status === 'in_progress' || j.status === 'completed');
+                jobStatus = allCompleted ? 'completed' : anyStarted ? 'in_progress' : 'queued';
                 await updateRequestJobStatus(env.DB, row.id, {
-                  jobId: buildJob.id,
-                  status: buildJob.status,
+                  jobId: buildJobs[0].id,
+                  status: jobStatus,
                   nowSec,
                 });
               }
