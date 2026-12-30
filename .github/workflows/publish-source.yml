@@ -19,6 +19,11 @@ on:
         description: Batch identifier assigned by packages-dash
         required: true
         type: string
+      arch_overrides:
+        description: Optional JSON map of repo URL to target architectures array
+        required: false
+        default: ''
+        type: string
 
 run-name: '[${{ inputs.source }}] ${{ inputs.batch_id }}'
 
@@ -54,12 +59,17 @@ jobs:
         id: parse
         env:
           REPOSITORIES: ${{ inputs.repositories }}
+          ARCH_OVERRIDES: ${{ inputs.arch_overrides }}
         run: |
           curl -fsSL "$SOFTWARE_LIST_URL" -o "$RUNNER_TEMP/Software.list"
-          packages="$(./scripts/select-software.sh "$RUNNER_TEMP/Software.list" "$REPOSITORIES")"
+          selected="$(./scripts/select-software.sh "$RUNNER_TEMP/Software.list" "$REPOSITORIES")"
+          packages="$(./scripts/expand-build-matrix.sh "$selected" "$ARCH_OVERRIDES" "$SUPPORTED_ARCHES")"
           echo "packages=$packages" >> "$GITHUB_OUTPUT"
           all_packages="$(./scripts/parse-software-list.sh "$RUNNER_TEMP/Software.list")"
-          if [[ "$packages" == "$all_packages" ]]; then
+          full_matrix="$(./scripts/expand-build-matrix.sh "$all_packages" "" "$SUPPORTED_ARCHES")"
+          missing_count="$(jq -n --argjson built "$packages" --argjson full "$full_matrix" \
+            '($built | map("\(.url)\t\(.arch)")) as $b | [$full[] | select(("\(.url)\t\(.arch)") as $k | ($b | index($k)) == null)] | length')"
+          if [[ "$missing_count" == "0" ]]; then
             echo "filtered=false" >> "$GITHUB_OUTPUT"
           else
             echo "filtered=true" >> "$GITHUB_OUTPUT"
@@ -67,9 +77,9 @@ jobs:
           echo "Build matrix: $packages"
 
   build:
-    name: Build ${{ matrix.url }}
+    name: Build ${{ matrix.url }} (${{ matrix.arch }})
     needs: prepare
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
@@ -88,9 +98,9 @@ jobs:
 
       - name: Build binary package
         run: |
-          slug="$(./scripts/log-file-name.sh "${{ matrix.url }}")"
+          slug="$(./scripts/log-file-name.sh "${{ matrix.url }}" "${{ matrix.arch }}")"
           ./scripts/build-deb.sh "${{ matrix.url }}" "$RUNNER_TEMP/debs" \
-            "$RUNNER_TEMP/logs/$slug" "${{ matrix.ref }}"
+            "$RUNNER_TEMP/logs/$slug" "${{ matrix.ref }}" "${{ matrix.arch }}"
 
       - name: Upload built package and metadata
         uses: actions/upload-artifact@v4

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import { hmacSha256Hex } from '../src/auth.js';
 import { dispatchSource } from '../src/dispatcher.js';
+import { parseSoftwareList } from '../src/sources.js';
 import { createWorker } from '../src/worker.js';
 import {
   createFakeD1,
@@ -502,4 +503,228 @@ test('concurrent dispatchSource calls acquire atomic lock and dispatch only once
   const actions = [d1.action, d2.action].sort();
   assert.deepEqual(actions, ['dispatched', 'locked']);
   assert.equal(h.state.dispatches.length, 1);
+});
+
+test('parseSoftwareList handles arm64 flags, pinned refs, comments, and conflicts', () => {
+  const entries = parseSoftwareList(`
+    # comment line
+    https://github.com/zitzhen/patchsplit arm64=true # inline comment
+    https://github.com/zitzhen/BlockIDE#tag=v1.0.5-3 arm64=true
+    https://github.com/Iamliuxiaozhen/ddm-sync
+    https://github.com/Iamliuxiaozhen/ScreenFlow arm64=false
+  `);
+  assert.deepEqual(entries, [
+    { url: 'https://github.com/zitzhen/patchsplit', ref: '', arm64: true },
+    { url: 'https://github.com/zitzhen/BlockIDE', ref: 'tag=v1.0.5-3', arm64: true },
+    { url: 'https://github.com/Iamliuxiaozhen/ddm-sync', ref: '', arm64: false },
+    { url: 'https://github.com/Iamliuxiaozhen/ScreenFlow', ref: '', arm64: false },
+  ]);
+
+  assert.throws(
+    () =>
+      parseSoftwareList(`
+        https://github.com/zitzhen/patchsplit arm64=true
+        https://github.com/zitzhen/patchsplit arm64=false
+      `),
+    /Conflicting duplicate/,
+  );
+
+  assert.throws(
+    () => parseSoftwareList('https://github.com/zitzhen/patchsplit foo=bar'),
+    /Unknown option/,
+  );
+});
+
+test('multi-arch defaults, manual arm64 override, ZSS/KSS guard, and single-quota charging', async () => {
+  const h = createHarness();
+  h.state.manifests.zgs = [
+    'https://github.com/zitzhen/patchsplit arm64=true',
+    'https://github.com/Iamliuxiaozhen/ddm-sync',
+  ].join('\n');
+  h.state.manifests.zss = 'https://github.com/zitzhen/patchsplit\n';
+  h.state.manifests.kss = 'https://github.com/zitzhen/patchsplit\n';
+  h.state.repoPermissions['Iamliuxiaozhen/ddm-sync'] = { admin: true, maintain: true };
+
+  // Status exposes per-source supported_arches (ZGS arm64 enabled, ZSS/KSS reserved)
+  const statusRes = await h.req('/api/v1/status');
+  assert.equal(statusRes.status, 200);
+  const zgsStatus = statusRes.json.sources.find((s) => s.source === 'zgs');
+  const zssStatus = statusRes.json.sources.find((s) => s.source === 'zss');
+  assert.deepEqual(zgsStatus.supported_arches, ['amd64', 'arm64']);
+  assert.deepEqual(zssStatus.supported_arches, ['amd64']);
+
+  // Packages endpoint reports default_architectures from Software.list
+  const pkgsRes = await h.req('/api/v1/packages?source=zgs');
+  assert.equal(pkgsRes.status, 200);
+  const psPkg = pkgsRes.json.packages.find((p) => p.package.endsWith('/patchsplit'));
+  const ddmPkg = pkgsRes.json.packages.find((p) => p.package.endsWith('/ddm-sync'));
+  assert.deepEqual(psPkg.default_architectures, ['amd64', 'arm64']);
+  assert.deepEqual(ddmPkg.default_architectures, ['amd64']);
+
+  const cookie = await h.loginAs('code-dev');
+  await h.req('/api/v1/projects/claim', {
+    method: 'POST',
+    cookie,
+    body: { package: 'https://github.com/zitzhen/patchsplit' },
+  });
+  await h.req('/api/v1/projects/claim', {
+    method: 'POST',
+    cookie,
+    body: { package: 'https://github.com/Iamliuxiaozhen/ddm-sync' },
+  });
+
+  // 1. Default build for arm64=true package on ZGS builds both arches, charges quota ONCE
+  const rDefault = await h.req('/api/v1/builds', {
+    method: 'POST',
+    cookie,
+    body: { source: 'zgs', package: 'https://github.com/zitzhen/patchsplit' },
+  });
+  assert.equal(rDefault.status, 202);
+  assert.deepEqual(rDefault.json.results[0].architectures, ['amd64', 'arm64']);
+  assert.equal(h.state.dispatches.length, 1);
+  assert.deepEqual(
+    JSON.parse(h.state.dispatches[0].body.inputs.arch_overrides),
+    { 'https://github.com/zitzhen/patchsplit': ['amd64', 'arm64'] },
+  );
+
+  const meAfterDual = await h.req('/api/v1/me', { cookie });
+  const psProject = meAfterDual.json.projects.find((p) => p.package_url.endsWith('/patchsplit'));
+  assert.equal(psProject.quota.used, 1, 'dual-arch build must charge quota only once');
+
+  // 2. Non-arm64 package defaults to amd64 only; manual override can add arm64 and still charges 1
+  const rDdmDefault = await h.req('/api/v1/builds', {
+    method: 'POST',
+    cookie,
+    body: { source: 'zgs', package: 'https://github.com/Iamliuxiaozhen/ddm-sync' },
+  });
+  assert.equal(rDdmDefault.status, 202);
+  assert.deepEqual(rDdmDefault.json.results[0].architectures, ['amd64']);
+  // Cancel waiting request so we can immediately test manual dual-arch request
+  await h.req(`/api/v1/builds/${rDdmDefault.json.results[0].id}/stop`, { method: 'POST', cookie });
+
+  const rDdmManual = await h.req('/api/v1/builds', {
+    method: 'POST',
+    cookie,
+    body: {
+      source: 'zgs',
+      package: 'https://github.com/Iamliuxiaozhen/ddm-sync',
+      architectures: ['amd64', 'arm64'],
+    },
+  });
+  assert.equal(rDdmManual.status, 202);
+  assert.deepEqual(rDdmManual.json.results[0].architectures, ['amd64', 'arm64']);
+  const meAfterManual = await h.req('/api/v1/me', { cookie });
+  const ddmProject = meAfterManual.json.projects.find((p) => p.package_url.endsWith('/ddm-sync'));
+  assert.equal(ddmProject.quota.used, 1, 'manual dual-arch build must charge quota only once');
+
+  // 3. Single-source arm64 request on ZSS (reserved, amd64-only) is rejected with 422
+  const rZssArm = await h.req('/api/v1/builds', {
+    method: 'POST',
+    cookie,
+    body: {
+      source: 'zss',
+      package: 'https://github.com/zitzhen/patchsplit',
+      architectures: ['amd64', 'arm64'],
+    },
+  });
+  assert.equal(rZssArm.status, 422);
+  assert.equal(rZssArm.json.error, 'unsupported_architecture');
+
+  // 4. source='all' with ['amd64', 'arm64'] intersects per-source supported_arches
+  const rAll = await h.req('/api/v1/builds', {
+    method: 'POST',
+    cookie,
+    body: {
+      source: 'all',
+      package: 'https://github.com/zitzhen/patchsplit',
+      architectures: ['amd64', 'arm64'],
+    },
+  });
+  assert.equal(rAll.status, 202);
+  const zssRes = rAll.json.results.find((r) => r.source === 'zss');
+  const kssRes = rAll.json.results.find((r) => r.source === 'kss');
+  assert.deepEqual(zssRes.architectures, ['amd64']);
+  assert.deepEqual(kssRes.architectures, ['amd64']);
+});
+
+test('multi-arch webhook and stop aggregation allows stop until all arch jobs complete', async () => {
+  const h = createHarness();
+  h.state.manifests.zgs = 'https://github.com/zitzhen/patchsplit arm64=true\n';
+  const cookie = await h.loginAs('code-dev');
+  await h.req('/api/v1/projects/claim', {
+    method: 'POST',
+    cookie,
+    body: { package: 'https://github.com/zitzhen/patchsplit' },
+  });
+
+  const created = await h.req('/api/v1/builds', {
+    method: 'POST',
+    cookie,
+    body: { source: 'zgs', package: 'https://github.com/zitzhen/patchsplit' },
+  });
+  assert.equal(created.status, 202);
+  const reqId = created.json.results[0].id;
+  const runId = h.state.dispatches[0].runId;
+
+  // Webhook: amd64 job completes while arm64 is still in_progress
+  const whBody = JSON.stringify({
+    repository: { full_name: 'zitzhen/packages-dash' },
+    workflow_job: {
+      id: 3001,
+      run_id: runId,
+      name: 'Build https://github.com/zitzhen/patchsplit (amd64)',
+      status: 'completed',
+    },
+  });
+  const sig = `sha256=${await hmacSha256Hex(h.env.GITHUB_WEBHOOK_SECRET, whBody)}`;
+  const whRes = await h.req('/api/webhooks/github', {
+    method: 'POST',
+    headers: { 'X-GitHub-Event': 'workflow_job', 'X-Hub-Signature-256': sig },
+    body: whBody,
+  });
+  assert.equal(whRes.status, 200);
+  assert.equal(whRes.json.updated, 1);
+
+  // GitHub Jobs API shows amd64 completed, arm64 still in_progress -> stop MUST succeed
+  h.state.runJobs.set(runId, [
+    { id: 3001, name: 'Build https://github.com/zitzhen/patchsplit (amd64)', status: 'completed' },
+    { id: 3002, name: 'Build https://github.com/zitzhen/patchsplit (arm64)', status: 'in_progress' },
+  ]);
+  const stopOk = await h.req(`/api/v1/builds/${reqId}/stop`, { method: 'POST', cookie });
+  assert.equal(stopOk.status, 200);
+  assert.equal(stopOk.json.results[0].state, 'stop_requested');
+
+  // Complete the run and start a second dual-arch build where both arches finish
+  const runDoneBody = JSON.stringify({
+    repository: { full_name: 'zitzhen/packages-dash' },
+    workflow_run: {
+      id: runId,
+      display_title: `[zgs] ${h.state.dispatches[0].body.inputs.batch_id}`,
+      status: 'completed',
+      conclusion: 'success',
+      html_url: h.state.dispatches[0].runUrl,
+    },
+  });
+  const runDoneSig = `sha256=${await hmacSha256Hex(h.env.GITHUB_WEBHOOK_SECRET, runDoneBody)}`;
+  await h.req('/api/webhooks/github', {
+    method: 'POST',
+    headers: { 'X-GitHub-Event': 'workflow_run', 'X-Hub-Signature-256': runDoneSig },
+    body: runDoneBody,
+  });
+
+  const created2 = await h.req('/api/v1/builds', {
+    method: 'POST',
+    cookie,
+    body: { source: 'zgs', package: 'https://github.com/zitzhen/patchsplit' },
+  });
+  assert.equal(created2.status, 202);
+  const reqId2 = created2.json.results[0].id;
+  const runId2 = h.state.dispatches[1].runId;
+  h.state.runJobs.set(runId2, [
+    { id: 4001, name: 'Build https://github.com/zitzhen/patchsplit (amd64)', status: 'completed' },
+    { id: 4002, name: 'Build https://github.com/zitzhen/patchsplit (arm64)', status: 'completed' },
+  ]);
+  const stopLate = await h.req(`/api/v1/builds/${reqId2}/stop`, { method: 'POST', cookie });
+  assert.equal(stopLate.status, 409);
+  assert.equal(stopLate.json.error, 'too_late_to_stop');
 });

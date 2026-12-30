@@ -117,10 +117,17 @@ export async function dispatchSource(
     }
 
     const repositories = claimed.map((r) => r.package_url);
+    const archOverrides = Object.fromEntries(
+      claimed.map((r) => [
+        r.package_url,
+        Array.isArray(r.architectures) && r.architectures.length > 0 ? r.architectures : ['amd64'],
+      ]),
+    );
     try {
       const dispatched = await dispatchWorkflow(env, {
         source,
         repositories,
+        archOverrides,
         batchId: lock.id,
         fetchImpl,
         nowSec,
@@ -134,7 +141,7 @@ export async function dispatchSource(
         actor: 'system:dispatcher',
         action: 'batch.dispatched',
         target: lock.id,
-        detail: { source, repositories, runId: dispatched.runId, runUrl: dispatched.runUrl },
+        detail: { source, repositories, archOverrides, runId: dispatched.runId, runUrl: dispatched.runUrl },
         nowSec,
       });
       return {

@@ -121,6 +121,7 @@ import Layout from '../layouts/Layout.astro';
             <tr>
               <th data-i18n="dashboard.colSource">软件源</th>
               <th data-i18n="dashboard.colPkg">软件包</th>
+              <th data-i18n="dashboard.colArch">架构</th>
               <th data-i18n="dashboard.colState">状态</th>
               <th data-i18n="dashboard.colUrgency">紧急度</th>
               <th data-i18n="dashboard.colRunAction">Run / 操作</th>
@@ -190,6 +191,26 @@ import Layout from '../layouts/Layout.astro';
     let cachedMe = null;
     let cachedKeys = [];
     let cachedBuilds = [];
+    let cachedSourceArches = { zgs: ['amd64', 'arm64'], zss: ['amd64'], kss: ['amd64'] };
+
+    function sourceSupportsArm64(sourceVal) {
+      if (sourceVal === 'all') {
+        return Object.values(cachedSourceArches).some((list) => list.includes('arm64'));
+      }
+      const list = cachedSourceArches[sourceVal] || ['amd64'];
+      return list.includes('arm64');
+    }
+
+    function syncArchSelect(srcSel, archSel) {
+      if (!srcSel || !archSel) return;
+      const allowArm64 = sourceSupportsArm64(srcSel.value);
+      archSel.querySelectorAll('option[data-needs-arm64="true"]').forEach((opt) => {
+        opt.disabled = !allowArm64;
+      });
+      if (!allowArm64 && archSel.value.includes('arm64')) {
+        archSel.value = 'default';
+      }
+    }
 
     function renderAll() {
       if (!cachedMe) return;
@@ -224,6 +245,12 @@ import Layout from '../layouts/Layout.astro';
                         <option value="zss">zss</option>
                         <option value="kss">kss</option>
                       </select>
+                      <select class="select arch-sel" data-pkg="${esc(p.package_url)}" style="padding: 4px 8px; font-size: 12px;">
+                        <option value="default">${esc(t('dashboard.archDefault'))}</option>
+                        <option value="amd64,arm64" data-needs-arm64="true">${esc(t('dashboard.archBoth'))}</option>
+                        <option value="amd64">${esc(t('dashboard.archAmd64'))}</option>
+                        <option value="arm64" data-needs-arm64="true">${esc(t('dashboard.archArm64'))}</option>
+                      </select>
                       <button type="button" class="btn btn-primary btn-sm trigger-btn" data-pkg="${esc(p.package_url)}">${esc(t('dashboard.triggerBtn'))}</button>
                     </div>
                   </td>
@@ -232,13 +259,24 @@ import Layout from '../layouts/Layout.astro';
             }).join('')
           : `<tr><td colspan="3" class="muted">${esc(t('dashboard.noProjects'))}</td></tr>`;
 
+        pBody.querySelectorAll('.src-sel').forEach((sel) => {
+          const archSel = sel.parentElement?.querySelector('.arch-sel');
+          syncArchSelect(sel, archSel);
+          sel.addEventListener('change', () => syncArchSelect(sel, archSel));
+        });
+
         pBody.querySelectorAll('.trigger-btn').forEach((btn) => {
           btn.addEventListener('click', async () => {
             const pkg = btn.getAttribute('data-pkg');
             const sel = btn.parentElement?.querySelector('.src-sel');
+            const archSel = btn.parentElement?.querySelector('.arch-sel');
+            const payload = { source: sel?.value || 'all', package: pkg };
+            if (archSel && archSel.value && archSel.value !== 'default') {
+              payload.architectures = archSel.value.split(',');
+            }
             const r = await api('/api/v1/builds', {
               method: 'POST',
-              body: JSON.stringify({ source: sel?.value || 'all', package: pkg }),
+              body: JSON.stringify(payload),
             });
             if (r.ok) {
               showToast(t('dashboard.enqueuedToast', { intent: r.json.intent_id || '-' }), false);
@@ -279,10 +317,13 @@ import Layout from '../layouts/Layout.astro';
           ? cachedBuilds.map((b) => {
               const canStop = ['waiting', 'dispatched', 'running'].includes(b.state) && b.github_job_status !== 'completed';
               const shortRepo = String(b.package_url || '').replace(/^https?:\/\/github\.com\//i, '');
+              const arches = Array.isArray(b.architectures) && b.architectures.length ? b.architectures : ['amd64'];
+              const archTags = arches.map((a) => `<span class="src-tag">${esc(a)}</span>`).join(' ');
               return `
                 <tr>
                   <td><span class="src-tag">${esc(b.source)}</span></td>
                   <td><code class="repo-link">${esc(shortRepo)}</code></td>
+                  <td>${archTags}</td>
                   <td>${pillHtml(b.state)}</td>
                   <td><code>${esc(b.urgency || '-')}</code></td>
                   <td>
@@ -294,7 +335,7 @@ import Layout from '../layouts/Layout.astro';
                 </tr>
               `;
             }).join('')
-          : `<tr><td colspan="5" class="muted">${esc(t('dashboard.noBuilds'))}</td></tr>`;
+          : `<tr><td colspan="6" class="muted">${esc(t('dashboard.noBuilds'))}</td></tr>`;
 
         bBody.querySelectorAll('.stop-btn').forEach((btn) => {
           btn.addEventListener('click', async () => {
@@ -324,12 +365,24 @@ import Layout from '../layouts/Layout.astro';
       if (dashContent) dashContent.style.display = 'block';
       cachedMe = me.json;
 
-      const [keysRes, buildsRes] = await Promise.all([
+      const [keysRes, buildsRes, statusRes] = await Promise.all([
         api('/api/v1/keys'),
         api('/api/v1/builds?limit=30'),
+        api('/api/v1/status'),
       ]);
       cachedKeys = keysRes.json.keys || [];
       cachedBuilds = buildsRes.json.builds || [];
+      if (statusRes.ok && Array.isArray(statusRes.json?.sources)) {
+        const nextMap = {};
+        for (const s of statusRes.json.sources) {
+          if (s.source && Array.isArray(s.supported_arches)) {
+            nextMap[s.source] = s.supported_arches;
+          }
+        }
+        if (Object.keys(nextMap).length > 0) {
+          cachedSourceArches = nextMap;
+        }
+      }
       renderAll();
     }
 

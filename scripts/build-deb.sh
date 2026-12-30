@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Build an amd64 binary package from an upstream repository with debian/ metadata.
+# Build a binary package from an upstream repository with debian/ metadata.
 # Writes a <slug>.meta.json alongside the .deb files so publish/discard steps
-# can map every produced .deb back to its exact upstream repository URL.
+# can map every produced .deb back to its exact upstream repository URL and arch.
 #
-# Usage: build-deb.sh <upstream-url> <output-dir> [log-file] [ref-spec]
+# Usage: build-deb.sh <upstream-url> <output-dir> [log-file] [ref-spec] [arch]
 set -euo pipefail
 
-if [[ $# -lt 2 || $# -gt 4 ]]; then
-  echo "Usage: build-deb.sh <upstream-url> <output-dir> [log-file] [ref-spec]" >&2
+if [[ $# -lt 2 || $# -gt 5 ]]; then
+  echo "Usage: build-deb.sh <upstream-url> <output-dir> [log-file] [ref-spec] [arch]" >&2
   exit 1
 fi
 
@@ -15,6 +15,7 @@ upstream_url="$1"
 output_dir="$2"
 log_file="${3:-}"
 ref_spec="${4:-}"
+arch_suffix="${5:-${TARGET_ARCH:-$(dpkg --print-architecture 2>/dev/null || echo amd64)}}"
 source_label="${SOURCE_LABEL:-packages-dash}"
 
 if [[ -n "$log_file" ]]; then
@@ -25,6 +26,7 @@ if [[ -n "$log_file" ]]; then
     printf '%s build log\n' "$source_label"
     printf 'upstream : %s\n' "$upstream_url"
     printf 'request  : %s\n' "${ref_spec:-(default branch)}"
+    printf 'arch     : %s\n' "$arch_suffix"
     if [[ -n "${BATCH_ID:-}" ]]; then
       printf 'batch    : %s\n' "$BATCH_ID"
     fi
@@ -37,7 +39,7 @@ if [[ -n "$log_file" ]]; then
   } >"$log_file"
 
   set +e
-  bash "${BASH_SOURCE[0]}" "$upstream_url" "$output_dir" "" "$ref_spec" 2>&1 \
+  bash "${BASH_SOURCE[0]}" "$upstream_url" "$output_dir" "" "$ref_spec" "$arch_suffix" 2>&1 \
     | tee -a "$log_file"
   status="${PIPESTATUS[0]}"
   set -e
@@ -54,7 +56,6 @@ if [[ -n "$log_file" ]]; then
   exit "$status"
 fi
 
-arch_suffix="amd64"
 work_dir=""
 resolve_file="${resolve_file:-}"
 
@@ -154,20 +155,21 @@ build() {
 
   mkdir -p "$output_dir"
   shopt -s nullglob
-  local debs=("$work_dir"/*_"$arch_suffix".deb)
+  local debs=("$work_dir"/*_"$arch_suffix".deb "$work_dir"/*_all.deb)
   shopt -u nullglob
 
   if (( ${#debs[@]} == 0 )); then
-    echo "Error: no amd64 .deb was produced from $upstream_url" >&2
+    echo "Error: no ${arch_suffix}/all .deb was produced from $upstream_url" >&2
     return 1
   fi
 
   cp "${debs[@]}" "$output_dir/"
 
-  # Emit per-upstream meta.json so discard-artifacts.sh can remove every .deb
-  # produced by a stopped upstream (including multi-binary source packages).
+  # Emit per-(upstream, arch) meta.json so discard-artifacts.sh can remove every
+  # .deb produced by a stopped upstream across all architectures without filename
+  # collisions when download-artifact merges multiple build jobs.
   local slug meta_file deb_json="[]" deb base pkg ver arch src_pkg
-  slug="$("$script_dir/log-file-name.sh" "$upstream_url")"
+  slug="$("$script_dir/log-file-name.sh" "$upstream_url" "$arch_suffix")"
   slug="${slug%.log}"
   meta_file="$output_dir/${slug}.meta.json"
 
@@ -184,11 +186,12 @@ build() {
 
   jq -n \
     --arg upstream "${upstream_url%/}" \
+    --arg arch "$arch_suffix" \
     --arg ref "${resolved_ref:-}" \
     --arg commit "$resolved_sha" \
     --arg urgency "$urgency" \
     --argjson debs "$deb_json" \
-    '{upstream: $upstream, ref: $ref, commit: $commit, urgency: $urgency, debs: $debs}' \
+    '{upstream: $upstream, arch: $arch, ref: $ref, commit: $commit, urgency: $urgency, debs: $debs}' \
     > "$meta_file"
 }
 

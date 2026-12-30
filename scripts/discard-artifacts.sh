@@ -31,7 +31,7 @@ if ! command -v jq >/dev/null 2>&1; then
   exit 1
 fi
 
-discarded_count=0
+declare -A discarded_upstreams=()
 
 shopt -s nullglob
 metas=("$packages_dir"/*.meta.json)
@@ -41,6 +41,7 @@ for meta in "${metas[@]}"; do
   upstream="$(jq -r '.upstream // empty' "$meta")"
   [[ -z "$upstream" ]] && continue
   upstream="${upstream%/}"
+  meta_arch="$(jq -r '.arch // empty' "$meta")"
 
   match="$(jq -ce --arg u "$upstream" '
     (.discards // [])
@@ -61,13 +62,17 @@ for meta in "${metas[@]}"; do
     for f in "${deb_files[@]}"; do
       [[ -z "$f" ]] && continue
       rm -f "$packages_dir/$f"
-      echo "Discarded artifact $f (upstream: $upstream, requested by @$requested_by)" >&2
+      echo "Discarded artifact $f (upstream: $upstream${meta_arch:+, arch: $meta_arch}, requested by @$requested_by)" >&2
     done
     rm -f "$meta"
-    discarded_count=$(( discarded_count + 1 ))
+    discarded_upstreams["$upstream"]=1
 
     if [[ -n "$logs_dir" && -d "$logs_dir" ]]; then
-      slug="$("$script_dir/log-file-name.sh" "$upstream")"
+      if [[ -n "$meta_arch" ]]; then
+        slug="$("$script_dir/log-file-name.sh" "$upstream" "$meta_arch")"
+      else
+        slug="$("$script_dir/log-file-name.sh" "$upstream")"
+      fi
       if [[ -f "$logs_dir/$slug" ]]; then
         printf 'discarded: yes (requested by @%s at %s)\n' "$requested_by" "$stop_iso" >> "$logs_dir/$slug"
       fi
@@ -79,5 +84,5 @@ shopt -s nullglob
 remaining=("$packages_dir"/*.deb)
 shopt -u nullglob
 
-printf 'discarded_count=%d\n' "$discarded_count"
+printf 'discarded_count=%d\n' "${#discarded_upstreams[@]}"
 printf 'remaining_debs=%d\n' "${#remaining[@]}"

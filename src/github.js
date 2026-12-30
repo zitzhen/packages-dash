@@ -95,12 +95,20 @@ export async function getInstallationToken(env, { fetchImpl = fetch, nowSec = Ma
 
 export async function dispatchWorkflow(
   env,
-  { source, repositories, batchId, fetchImpl = fetch, nowSec = Math.floor(Date.now() / 1000) },
+  { source, repositories, archOverrides = null, batchId, fetchImpl = fetch, nowSec = Math.floor(Date.now() / 1000) },
 ) {
   const token = await getInstallationToken(env, { fetchImpl, nowSec });
   const repo = env.DASH_REPO || 'zitzhen/packages-dash';
   const workflowFile = env.DASH_WORKFLOW_FILE || 'publish-source.yml';
   const ref = env.DASH_WORKFLOW_REF || 'main';
+  const inputs = {
+    source,
+    repositories: repositories.join(','),
+    batch_id: batchId,
+  };
+  if (archOverrides && Object.keys(archOverrides).length > 0) {
+    inputs.arch_overrides = JSON.stringify(archOverrides);
+  }
 
   const res = await fetchImpl(
     `${GITHUB_API}/repos/${repo}/actions/workflows/${encodeURIComponent(workflowFile)}/dispatches`,
@@ -113,11 +121,7 @@ export async function dispatchWorkflow(
       body: JSON.stringify({
         ref,
         return_run_details: true,
-        inputs: {
-          source,
-          repositories: repositories.join(','),
-          batch_id: batchId,
-        },
+        inputs,
       }),
     },
   );

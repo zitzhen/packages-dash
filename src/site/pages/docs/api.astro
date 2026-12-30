@@ -21,15 +21,16 @@ import Layout from '../../layouts/Layout.astro';
       </div>
       <div class="panel-body">
         <p class="muted" style="margin: 0;" data-i18n="docs.ep1Desc">
-          source 必填（zgs / zss / kss / all），package 不允许带 #ref 片段（构建 ref 由源仓库的 Software.list 控制）。
+          source 必填（zgs / zss / kss / all），package 不允许带 #ref 片段（构建 ref 由源仓库的 Software.list 控制）。可选 architectures（["amd64"] / ["arm64"] / ["amd64","arm64"]）：省略时按 Software.list 的 arm64=true 默认决定，未开启时须手动指定；同包同时构建双架构仅扣除 1 次配额。
         </p>
         <pre id="cmd-build" class="code-pre" is:raw><code>curl -X POST https://dash.zitzhen.cn/api/v1/builds \
   -H "Authorization: Bearer $PACKAGES_DASH_TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"source":"all","package":"https://github.com/zitzhen/patchsplit"}'</code></pre>
+  -d '{"source":"zgs","package":"https://github.com/zitzhen/patchsplit","architectures":["amd64","arm64"]}'</code></pre>
         <ul class="code-list">
           <li><code>202 Accepted</code> <span data-i18n="docs.ep1_202">已入队（空闲源会立刻合并派发）。</span></li>
           <li><code>409 build_in_progress</code> <span data-i18n="docs.ep1_409">同包同源仍在构建或排队中。</span></li>
+          <li><code>422 unsupported_architecture</code> <span data-i18n="docs.ep1_422">目标软件源暂不支持所请求的架构（如向未启用 arm64 的源请求 arm64）。</span></li>
           <li><code>429 quota_exceeded</code> <span data-i18n="docs.ep1_429">本小时 5 次配额已满，且 debian/changelog 的 urgency 非 emergency / critical / high。</span></li>
         </ul>
       </div>

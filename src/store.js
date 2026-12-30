@@ -2,6 +2,39 @@ import { randomId } from './auth.js';
 
 export const ACTIVE_STATES = ['waiting', 'dispatched', 'running', 'stop_requested'];
 
+const BUILD_JOB_NAME_RE = /^Build\s+(https:\/\/github\.com\/[^\s]+?)(?:\s+\(([a-z0-9]+)\))?$/;
+
+export function parseBuildJobName(jobName) {
+  if (typeof jobName !== 'string') return null;
+  const match = BUILD_JOB_NAME_RE.exec(jobName.trim());
+  if (!match) return null;
+  return {
+    packageUrl: match[1].replace(/\/$/, ''),
+    arch: match[2] ?? null,
+  };
+}
+
+function parseArchitecturesColumn(value) {
+  if (Array.isArray(value)) return value;
+  if (typeof value === 'string' && value.trim()) {
+    try {
+      const parsed = JSON.parse(value);
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    } catch {
+      // Fall back to default amd64
+    }
+  }
+  return ['amd64'];
+}
+
+function hydrateBuildRequest(row) {
+  if (!row) return null;
+  return {
+    ...row,
+    architectures: parseArchitecturesColumn(row.architectures),
+  };
+}
+
 export async function writeAudit(db, { actor, action, target, detail = null, nowSec = Math.floor(Date.now() / 1000) }) {
   await db
     .prepare('INSERT INTO audit_log (id, at, actor, action, target, detail) VALUES (?, ?, ?, ?, ?, ?)')
@@ -171,7 +204,7 @@ export async function getProjectQuotaUsage(db, projectId, nowSec = Math.floor(Da
 }
 
 export async function getActiveRequest(db, source, packageUrl) {
-  return db
+  const row = await db
     .prepare(
       `SELECT * FROM build_requests
        WHERE source = ? AND package_url = ?
@@ -180,12 +213,15 @@ export async function getActiveRequest(db, source, packageUrl) {
     )
     .bind(source, packageUrl)
     .first();
+  return hydrateBuildRequest(row);
 }
 
 /**
  * Atomically enqueue a build request while enforcing both:
  * 1) No active build exists for (source, package_url)
  * 2) Rolling 60-minute project quota (unless isUrgent === true)
+ * One row represents one package build intent (even across multiple architectures),
+ * so quota is charged once per request.
  */
 export async function enqueueBuildRequest(
   db,
@@ -198,6 +234,7 @@ export async function enqueueBuildRequest(
     source,
     packageUrl,
     refSpec = '',
+    architectures = ['amd64'],
     hourlyLimit = 5,
     isUrgent = false,
     urgency = null,
@@ -208,16 +245,17 @@ export async function enqueueBuildRequest(
 ) {
   const windowStart = nowSec - 3600;
   const urgentFlag = isUrgent ? 1 : 0;
+  const archesJson = JSON.stringify(Array.isArray(architectures) && architectures.length > 0 ? architectures : ['amd64']);
 
   try {
     const res = await db
       .prepare(
         `INSERT INTO build_requests (
-           id, intent_id, key_id, user_id, project_id, source, package_url, ref_spec,
+           id, intent_id, key_id, user_id, project_id, source, package_url, ref_spec, architectures,
            urgency, is_urgent, urgency_commit, urgency_checked_at,
            state, quota_charged, created_at
          )
-         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'waiting', 1, ?
+         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'waiting', 1, ?
          WHERE (
            ? = 1 OR (
              SELECT COUNT(*) FROM build_requests
@@ -239,6 +277,7 @@ export async function enqueueBuildRequest(
         source,
         packageUrl,
         refSpec,
+        archesJson,
         urgency,
         urgentFlag,
         urgencyCommit,
@@ -255,7 +294,7 @@ export async function enqueueBuildRequest(
 
     if ((res.meta?.changes ?? 0) === 1) {
       const row = await db.prepare('SELECT * FROM build_requests WHERE id = ?').bind(id).first();
-      return { ok: true, request: row };
+      return { ok: true, request: hydrateBuildRequest(row) };
     }
   } catch (err) {
     const msg = String(err?.message || err);
@@ -282,6 +321,7 @@ export async function recordRejectedRequest(
     source,
     packageUrl,
     refSpec = '',
+    architectures = ['amd64'],
     urgency = null,
     urgencyCommit = null,
     urgencyCheckedAt = null,
@@ -290,13 +330,14 @@ export async function recordRejectedRequest(
   },
 ) {
   const id = randomId('req');
+  const archesJson = JSON.stringify(Array.isArray(architectures) && architectures.length > 0 ? architectures : ['amd64']);
   await db
     .prepare(
       `INSERT INTO build_requests (
-         id, intent_id, key_id, user_id, project_id, source, package_url, ref_spec,
+         id, intent_id, key_id, user_id, project_id, source, package_url, ref_spec, architectures,
          urgency, is_urgent, urgency_commit, urgency_checked_at,
          state, quota_charged, error_code, created_at, finished_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 'rejected', 0, ?, ?, ?)`,
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 'rejected', 0, ?, ?, ?)`,
     )
     .bind(
       id,
@@ -307,6 +348,7 @@ export async function recordRejectedRequest(
       source,
       packageUrl,
       refSpec,
+      archesJson,
       urgency,
       urgencyCommit,
       urgencyCheckedAt,
@@ -335,7 +377,7 @@ export async function listWaitingRequests(db, source, limit = 10) {
     )
     .bind(source, limit)
     .all();
-  return res.results ?? [];
+  return (res.results ?? []).map(hydrateBuildRequest);
 }
 
 /**
@@ -382,7 +424,7 @@ export async function claimWaitingRequestsForBatch(db, batchId, requestIds, nowS
       .run();
     if ((res.meta?.changes ?? 0) === 1) {
       const row = await db.prepare('SELECT * FROM build_requests WHERE id = ?').bind(reqId).first();
-      if (row) claimed.push(row);
+      if (row) claimed.push(hydrateBuildRequest(row));
     }
   }
   await db
@@ -485,8 +527,20 @@ export async function updateJobStateFromWebhook(
 ) {
   if (!runId || !jobName) return 0;
 
-  if (jobName.startsWith('Build ')) {
-    const packageUrl = jobName.slice('Build '.length).trim();
+  const parsedBuild = parseBuildJobName(jobName);
+  if (parsedBuild) {
+    const existing = await db
+      .prepare('SELECT id, architectures FROM build_requests WHERE github_run_id = ? AND package_url = ? LIMIT 1')
+      .bind(runId, parsedBuild.packageUrl)
+      .first();
+    if (!existing) return 0;
+
+    // For multi-arch requests, a single arch job finishing must not lock out
+    // mid-build stop while the other arch job is still running. Keep it as
+    // in_progress until 'Sign and publish to R2' starts or /stop checks all jobs.
+    const arches = parseArchitecturesColumn(existing.architectures);
+    const effectiveStatus = status === 'completed' && arches.length > 1 ? 'in_progress' : status;
+
     const res = await db
       .prepare(
         `UPDATE build_requests
@@ -496,9 +550,9 @@ export async function updateJobStateFromWebhook(
                WHEN state = 'dispatched' AND ? IN ('in_progress', 'completed') THEN 'running'
                ELSE state
              END
-         WHERE github_run_id = ? AND package_url = ?`,
+         WHERE id = ?`,
       )
-      .bind(jobId ?? null, status, status, runId, packageUrl)
+      .bind(jobId ?? null, effectiveStatus, status, existing.id)
       .run();
     return res.meta?.changes ?? 0;
   }
@@ -600,7 +654,7 @@ export async function getBuildsByIdOrIntent(db, idOrIntent) {
     )
     .bind(idOrIntent, idOrIntent)
     .all();
-  return res.results ?? [];
+  return (res.results ?? []).map(hydrateBuildRequest);
 }
 
 export async function listUserBuilds(db, userId, { source = null, limit = 30 } = {}) {
@@ -613,7 +667,7 @@ export async function listUserBuilds(db, userId, { source = null, limit = 30 } =
       )
       .bind(userId, source, limit)
       .all();
-    return res.results ?? [];
+    return (res.results ?? []).map(hydrateBuildRequest);
   }
   const res = await db
     .prepare(
@@ -623,7 +677,7 @@ export async function listUserBuilds(db, userId, { source = null, limit = 30 } =
     )
     .bind(userId, limit)
     .all();
-  return res.results ?? [];
+  return (res.results ?? []).map(hydrateBuildRequest);
 }
 
 export async function getQueuePosition(db, source, requestId) {
@@ -686,7 +740,7 @@ export async function listAdminData(db, limit = 50) {
   ]);
   return {
     projects: projectsRes.results ?? [],
-    active_requests: queueRes.results ?? [],
+    active_requests: (queueRes.results ?? []).map(hydrateBuildRequest),
     audit_log: auditRes.results ?? [],
   };
 }
