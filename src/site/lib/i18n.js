@@ -150,6 +150,10 @@ export const DICT = {
       colAuditAction: '动作',
       colTarget: '目标',
       colDetail: '详情',
+      detailShow: '查看详情',
+      detailHide: '收起详情',
+      copyDetail: '复制 JSON',
+      copiedDetail: '已复制',
       noAudit: '暂无审计记录。',
     },
     docs: {
@@ -337,6 +341,10 @@ export const DICT = {
       colAuditAction: 'Action',
       colTarget: 'Target',
       colDetail: 'Detail',
+      detailShow: 'Show detail',
+      detailHide: 'Hide detail',
+      copyDetail: 'Copy JSON',
+      copiedDetail: 'Copied',
       noAudit: 'No audit entries.',
     },
     docs: {
@@ -524,6 +532,10 @@ export const DICT = {
       colAuditAction: '動作',
       colTarget: '目標',
       colDetail: '詳情',
+      detailShow: '檢視詳情',
+      detailHide: '收合詳情',
+      copyDetail: '複製 JSON',
+      copiedDetail: '已複製',
       noAudit: '尚無稽核紀錄。',
     },
     docs: {

@@ -120,7 +120,8 @@ body {
   body,
   .nav-link,
   .rocker-btn,
-  .btn {
+  .btn,
+  .audit-chevron {
     transition: none;
   }
 }
@@ -749,6 +750,72 @@ pre {
 
 .muted {
   color: var(--muted);
+}
+
+/* Audit Log Detail Dropdown */
+.audit-time {
+  white-space: nowrap;
+}
+
+.audit-detail-toggle {
+  gap: 5px;
+}
+
+.audit-chevron {
+  width: 13px;
+  height: 13px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.14s ease;
+}
+
+.audit-detail-toggle.is-open .audit-chevron {
+  transform: rotate(180deg);
+}
+
+.data-table tbody tr.audit-row-open td {
+  border-bottom: none;
+  background: var(--row-hover);
+}
+
+.data-table tbody tr.audit-detail-row td {
+  padding: 0 18px 14px;
+  background: var(--row-hover);
+}
+
+.data-table tbody tr.audit-detail-row:hover td {
+  background: var(--row-hover);
+}
+
+.audit-detail-box {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--code-bg);
+  overflow: hidden;
+}
+
+.audit-detail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--hairline);
+  background: var(--surface);
+}
+
+.audit-detail-pre {
+  margin: 0;
+  padding: 12px 14px;
+  overflow-x: auto;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--ink);
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 /* 5-Segment Hardware LED Quota Meter */
