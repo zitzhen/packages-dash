@@ -191,7 +191,7 @@ import Layout from '../layouts/Layout.astro';
     let cachedMe = null;
     let cachedKeys = [];
     let cachedBuilds = [];
-    let cachedSourceArches = { zgs: ['amd64', 'arm64'], zss: ['amd64'], kss: ['amd64'] };
+    let cachedSourceArches = { zgs: ['amd64', 'arm64'], zss: ['amd64', 'arm64'], kss: ['amd64'] };
 
     function sourceSupportsArm64(sourceVal) {
       if (sourceVal === 'all') {

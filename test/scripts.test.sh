@@ -21,6 +21,10 @@ grep -qx 'LOG_REPO=zitzhen/ZGS-build-log' <<<"$zgs_out" \
 grep -qx 'SUPPORTED_ARCHES=amd64 arm64' <<<"$zgs_out" \
   || fail "zgs must support amd64 arm64"
 
+zss_out="$("$repo_root/scripts/source-config.sh" zss)"
+grep -qx 'SUPPORTED_ARCHES=amd64 arm64' <<<"$zss_out" \
+  || fail "zss must support amd64 arm64"
+
 kss_out="$("$repo_root/scripts/source-config.sh" kss)"
 grep -qx 'APT_LABEL=KzhenTo' <<<"$kss_out" \
   || fail "kss label must be KzhenTo (not zhento-Software-Source)"

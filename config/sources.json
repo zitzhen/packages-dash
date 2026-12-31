@@ -24,7 +24,7 @@
       "softwareListUrl": "https://raw.githubusercontent.com/zitzhen/zhento-Software-Source/main/Software.list",
       "logRepo": "zitzhen/ZSS-build-History",
       "secretPrefix": "ZSS",
-      "supportedArches": ["amd64"]
+      "supportedArches": ["amd64", "arm64"]
     },
     {
       "id": "kss",
