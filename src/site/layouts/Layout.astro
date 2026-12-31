@@ -72,7 +72,6 @@ const {
             <a class:list={['nav-link', { active: activeNav === 'dashboard' }]} href="/dashboard/" data-i18n="nav.dashboard">控制台</a>
             <a class:list={['nav-link', { active: activeNav === 'admin' }]} href="/admin/" data-i18n="nav.admin">管理</a>
             <a class:list={['nav-link', { active: activeNav === 'docs' }]} href="/docs/api/" data-i18n="nav.docs">API 文档</a>
-            <a class:list={['nav-link', { active: activeNav === 'login' }]} href="/login/" data-i18n="nav.login">登录</a>
           </nav>
         </div>
 
@@ -98,6 +97,13 @@ const {
             <button type="button" class="rocker-btn" data-lang-opt="en">EN</button>
             <button type="button" class="rocker-btn" data-lang-opt="zh-TW">繁</button>
           </div>
+
+          <div id="header-auth" class="header-auth" data-active-nav={activeNav}>
+            <span class="auth-checking">
+              <span class="auth-dot checking"></span>
+              <span data-i18n="auth.checking">检查中...</span>
+            </span>
+          </div>
         </div>
       </div>
     </header>
@@ -117,6 +123,7 @@ const {
 
     <script>
       import { applyI18n, setLocale, t } from '../lib/i18n.js';
+      import { fetchMe, logout } from '../lib/auth.js';
 
       function esc(s) {
         return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -152,6 +159,66 @@ const {
       });
 
       let cachedTelemetry = null;
+      let headerAuthState = 'checking'; // 'checking' | 'guest' | 'user'
+      let headerUser = null;
+
+      function renderHeaderAuth() {
+        const host = document.getElementById('header-auth');
+        if (!host) return;
+        const isLoginPage = host.getAttribute('data-active-nav') === 'login';
+
+        if (headerAuthState === 'checking') {
+          host.innerHTML = `<span class="auth-checking"><span class="auth-dot checking"></span><span>${esc(t('auth.checking'))}</span></span>`;
+          return;
+        }
+
+        if (headerAuthState === 'user' && headerUser) {
+          const avatarHtml = headerUser.avatar_url
+            ? `<img class="auth-avatar" src="${esc(headerUser.avatar_url)}" alt="" width="18" height="18" />`
+            : '';
+          const roleHtml = headerUser.is_admin
+            ? `<span class="auth-role">${esc(t('auth.adminBadge'))}</span>`
+            : '';
+          host.innerHTML = `
+            <div class="auth-user-group">
+              <a class="auth-user-chip" href="/dashboard/" title="${esc(t('auth.accountTitle'))}">
+                <span class="auth-dot online" aria-hidden="true"></span>
+                ${avatarHtml}
+                <span>@${esc(headerUser.login)}</span>
+                ${roleHtml}
+              </a>
+              <button id="header-logout-btn" type="button" class="auth-logout-btn" title="${esc(t('auth.signOutTitle'))}" aria-label="${esc(t('auth.signOutTitle'))}">
+                ${esc(t('auth.signOut'))}
+              </button>
+            </div>
+          `;
+          document.getElementById('header-logout-btn')?.addEventListener('click', () => {
+            logout();
+          });
+          return;
+        }
+
+        host.innerHTML = `
+          <a class="auth-guest-btn${isLoginPage ? ' active' : ''}" href="/login/">
+            <span class="auth-dot offline" aria-hidden="true"></span>
+            <span class="auth-guest-state">${esc(t('auth.signedOut'))}</span>
+            <span class="auth-guest-divider" aria-hidden="true"></span>
+            <span class="auth-guest-cta">${esc(t('auth.signIn'))}</span>
+          </a>
+        `;
+      }
+
+      async function loadHeaderAuth() {
+        const me = await fetchMe();
+        if (me?.user?.login) {
+          headerAuthState = 'user';
+          headerUser = me.user;
+        } else {
+          headerAuthState = 'guest';
+          headerUser = null;
+        }
+        renderHeaderAuth();
+      }
 
       function renderTelemetry() {
         const host = document.getElementById('telemetry-sources');
@@ -186,11 +253,13 @@ const {
 
       window.addEventListener('pd:langchange', () => {
         if (cachedTelemetry) renderTelemetry();
+        renderHeaderAuth();
       });
 
       syncThemeButtons();
       applyI18n();
       loadTelemetry();
+      loadHeaderAuth();
     </script>
   </body>
 </html>
