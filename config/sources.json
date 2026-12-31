@@ -37,7 +37,7 @@
       "softwareListUrl": "https://raw.githubusercontent.com/zitzhen/kzhento-Software-Source/main/Software.list",
       "logRepo": "zitzhen/KSS-build-History",
       "secretPrefix": "KSS",
-      "supportedArches": ["amd64"]
+      "supportedArches": ["amd64", "arm64"]
     }
   ]
 }

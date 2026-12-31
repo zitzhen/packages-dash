@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { hmacSha256Hex } from '../src/auth.js';
 import { dispatchSource } from '../src/dispatcher.js';
-import { parseSoftwareList } from '../src/sources.js';
+import { parseSoftwareList, resolveTargetArches } from '../src/sources.js';
 import { createWorker } from '../src/worker.js';
 import {
   createFakeD1,
@@ -545,7 +545,7 @@ test('multi-arch defaults, manual arm64 override, ZSS/KSS guard, and single-quot
   h.state.manifests.kss = 'https://github.com/zitzhen/patchsplit\n';
   h.state.repoPermissions['Iamliuxiaozhen/ddm-sync'] = { admin: true, maintain: true };
 
-  // Status exposes per-source supported_arches (ZGS & ZSS arm64 enabled, KSS reserved)
+  // Status exposes per-source supported_arches (ZGS, ZSS, and KSS all arm64 enabled)
   const statusRes = await h.req('/api/v1/status');
   assert.equal(statusRes.status, 200);
   const zgsStatus = statusRes.json.sources.find((s) => s.source === 'zgs');
@@ -553,7 +553,7 @@ test('multi-arch defaults, manual arm64 override, ZSS/KSS guard, and single-quot
   const kssStatus = statusRes.json.sources.find((s) => s.source === 'kss');
   assert.deepEqual(zgsStatus.supported_arches, ['amd64', 'arm64']);
   assert.deepEqual(zssStatus.supported_arches, ['amd64', 'arm64']);
-  assert.deepEqual(kssStatus.supported_arches, ['amd64']);
+  assert.deepEqual(kssStatus.supported_arches, ['amd64', 'arm64']);
 
   // Packages endpoint reports default_architectures from Software.list
   const pkgsRes = await h.req('/api/v1/packages?source=zgs');
@@ -619,20 +619,24 @@ test('multi-arch defaults, manual arm64 override, ZSS/KSS guard, and single-quot
   const ddmProject = meAfterManual.json.projects.find((p) => p.package_url.endsWith('/ddm-sync'));
   assert.equal(ddmProject.quota.used, 1, 'manual dual-arch build must charge quota only once');
 
-  // 3. Single-source arm64 request on KSS (reserved, amd64-only) is rejected with 422
-  const rKssArm = await h.req('/api/v1/builds', {
+  // 3. Unknown architecture is rejected with 422, and resolveTargetArches guards amd64-only sources
+  const rBadArch = await h.req('/api/v1/builds', {
     method: 'POST',
     cookie,
     body: {
       source: 'kss',
       package: 'https://github.com/zitzhen/patchsplit',
-      architectures: ['amd64', 'arm64'],
+      architectures: ['amd64', 'riscv64'],
     },
   });
-  assert.equal(rKssArm.status, 422);
-  assert.equal(rKssArm.json.error, 'unsupported_architecture');
+  assert.equal(rBadArch.status, 422);
+  assert.equal(rBadArch.json.error, 'invalid_architectures');
+  assert.deepEqual(
+    resolveTargetArches({ supportedArches: ['amd64'] }, { arm64: true }, ['amd64', 'arm64']),
+    { arches: ['amd64'], unsupported: ['arm64'] },
+  );
 
-  // 4. source='all' with ['amd64', 'arm64'] intersects per-source supported_arches
+  // 4. source='all' with ['amd64', 'arm64'] enables both arches across ZSS and KSS
   const rAll = await h.req('/api/v1/builds', {
     method: 'POST',
     cookie,
@@ -646,7 +650,7 @@ test('multi-arch defaults, manual arm64 override, ZSS/KSS guard, and single-quot
   const zssRes = rAll.json.results.find((r) => r.source === 'zss');
   const kssRes = rAll.json.results.find((r) => r.source === 'kss');
   assert.deepEqual(zssRes.architectures, ['amd64', 'arm64']);
-  assert.deepEqual(kssRes.architectures, ['amd64']);
+  assert.deepEqual(kssRes.architectures, ['amd64', 'arm64']);
 });
 
 test('multi-arch webhook and stop aggregation allows stop until all arch jobs complete', async () => {

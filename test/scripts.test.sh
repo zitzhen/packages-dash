@@ -28,8 +28,8 @@ grep -qx 'SUPPORTED_ARCHES=amd64 arm64' <<<"$zss_out" \
 kss_out="$("$repo_root/scripts/source-config.sh" kss)"
 grep -qx 'APT_LABEL=KzhenTo' <<<"$kss_out" \
   || fail "kss label must be KzhenTo (not zhento-Software-Source)"
-grep -qx 'SUPPORTED_ARCHES=amd64' <<<"$kss_out" \
-  || fail "kss must currently default to amd64"
+grep -qx 'SUPPORTED_ARCHES=amd64 arm64' <<<"$kss_out" \
+  || fail "kss must support amd64 arm64"
 
 # Missing gpgKeyId must fail hard (no fallback default)
 cat > "$tmp/bad-sources.json" <<'JSON'
