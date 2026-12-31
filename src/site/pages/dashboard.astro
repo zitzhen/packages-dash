@@ -7,7 +7,6 @@ import Layout from '../layouts/Layout.astro';
       <h1 class="page-title" data-i18n="dashboard.title">开发者控制台</h1>
       <p class="page-desc" data-i18n="dashboard.desc">管理已认领的软件包仓库、每小时构建配额、API 密钥与活跃构建任务。</p>
     </div>
-    <div id="user-bar" class="toolbar-row"></div>
   </div>
 
   <div id="toast-bar" class="toast-bar" style="display: none;" role="status" aria-live="polite">
@@ -17,6 +16,9 @@ import Layout from '../layouts/Layout.astro';
 
   <div id="auth-notice" class="center-wrap" style="display: none;">
     <div class="center-card">
+      <div style="margin-bottom: 12px;">
+        <span class="pill neutral"><span class="pill-dot"></span><span data-i18n="auth.signedOut">未登录</span></span>
+      </div>
       <h1 data-i18n="login.title">使用 GitHub 登录</h1>
       <p data-i18n="dashboard.authNotice">请先登录以管理项目、API Keys 与构建请求。</p>
       <a class="btn btn-primary" href="/api/auth/login" data-i18n="dashboard.authBtn">通过 GitHub 登录</a>
@@ -135,6 +137,7 @@ import Layout from '../layouts/Layout.astro';
 
   <script>
     import { t, translateStatus } from '../lib/i18n.js';
+    import { fetchMe } from '../lib/auth.js';
 
     function esc(s) {
       return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -215,18 +218,6 @@ import Layout from '../layouts/Layout.astro';
     function renderAll() {
       if (!cachedMe) return;
 
-      const userBar = document.getElementById('user-bar');
-      if (userBar) {
-        userBar.innerHTML = `
-          <span class="user-chip"><span class="user-led"></span>@${esc(cachedMe.user.login)}</span>
-          <button id="logout-btn" type="button" class="btn btn-secondary btn-sm">${esc(t('dashboard.logout'))}</button>
-        `;
-        document.getElementById('logout-btn')?.addEventListener('click', async () => {
-          await api('/api/auth/logout', { method: 'POST' });
-          location.reload();
-        });
-      }
-
       const pBody = document.getElementById('projects-body');
       const projects = cachedMe.projects || [];
       if (pBody) {
@@ -283,7 +274,7 @@ import Layout from '../layouts/Layout.astro';
             } else {
               showToast(t('dashboard.triggerErr', { status: r.status, error: r.json.message || r.json.error || 'error' }), true);
             }
-            refreshAll();
+            refreshAll({ forceMe: false });
           });
         });
       }
@@ -306,7 +297,7 @@ import Layout from '../layouts/Layout.astro';
           btn.addEventListener('click', async () => {
             await api(`/api/v1/keys/${encodeURIComponent(btn.getAttribute('data-id') || '')}`, { method: 'DELETE' });
             showToast(t('dashboard.revokedToast'), false);
-            refreshAll();
+            refreshAll({ forceMe: false });
           });
         });
       }
@@ -345,17 +336,17 @@ import Layout from '../layouts/Layout.astro';
             } else {
               showToast(t('dashboard.stopErr', { status: r.status, error: r.json.message || r.json.error || 'error' }), true);
             }
-            refreshAll();
+            refreshAll({ forceMe: false });
           });
         });
       }
     }
 
-    async function refreshAll() {
-      const me = await api('/api/v1/me');
+    async function refreshAll({ forceMe = true } = {}) {
+      const meData = await fetchMe({ force: forceMe });
       const authNotice = document.getElementById('auth-notice');
       const dashContent = document.getElementById('dash-content');
-      if (!me.ok) {
+      if (!meData) {
         cachedMe = null;
         if (authNotice) authNotice.style.display = 'block';
         if (dashContent) dashContent.style.display = 'none';
@@ -363,7 +354,7 @@ import Layout from '../layouts/Layout.astro';
       }
       if (authNotice) authNotice.style.display = 'none';
       if (dashContent) dashContent.style.display = 'block';
-      cachedMe = me.json;
+      cachedMe = meData;
 
       const [keysRes, buildsRes, statusRes] = await Promise.all([
         api('/api/v1/keys'),
@@ -399,7 +390,7 @@ import Layout from '../layouts/Layout.astro';
       }
       if (r.ok) {
         if (input) input.value = '';
-        refreshAll();
+        refreshAll({ forceMe: false });
       }
     });
 
@@ -422,7 +413,7 @@ import Layout from '../layouts/Layout.astro';
         if (box) box.style.display = 'block';
         if (val) val.textContent = r.json.secret || '';
         if (nameInput) nameInput.value = '';
-        refreshAll();
+        refreshAll({ forceMe: false });
       } else {
         showToast(t('dashboard.createKeyErr', { error: r.json.message || r.json.error || 'error' }), true);
       }
@@ -445,6 +436,6 @@ import Layout from '../layouts/Layout.astro';
       renderAll();
     });
 
-    refreshAll();
+    refreshAll({ forceMe: false });
   </script>
 </Layout>

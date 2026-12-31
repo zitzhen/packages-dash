@@ -14,8 +14,8 @@ import Layout from '../layouts/Layout.astro';
     <button id="admin-toast-dismiss" type="button" class="btn btn-secondary btn-sm" data-i18n="dashboard.dismiss">关闭</button>
   </div>
 
-  <div id="admin-error" class="panel" style="display: none;">
-    <div class="panel-body muted" id="admin-error-text"></div>
+  <div id="admin-error" class="center-wrap" style="display: none;">
+    <div id="admin-error-card" class="center-card"></div>
   </div>
 
   <div id="admin-content" style="display: none;">
@@ -80,6 +80,7 @@ import Layout from '../layouts/Layout.astro';
 
   <script>
     import { t, translateStatus } from '../lib/i18n.js';
+    import { fetchMe } from '../lib/auth.js';
 
     function esc(s) {
       return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -113,6 +114,7 @@ import Layout from '../layouts/Layout.astro';
 
     let adminData = null;
     let adminErrMsg = null;
+    let currentUser = null;
     const expandedAuditIds = new Set();
 
     function formatAuditDetail(raw) {
@@ -135,13 +137,31 @@ import Layout from '../layouts/Layout.astro';
 
     function renderAdmin() {
       const errPanel = document.getElementById('admin-error');
-      const errText = document.getElementById('admin-error-text');
+      const errCard = document.getElementById('admin-error-card');
       const content = document.getElementById('admin-content');
 
       if (!adminData) {
-        if (errPanel && errText) {
+        if (errPanel && errCard) {
           errPanel.style.display = 'block';
-          errText.textContent = adminErrMsg || t('admin.authRequired');
+          if (currentUser?.login) {
+            errCard.innerHTML = `
+              <div style="margin-bottom: 12px;">
+                <span class="pill ok"><span class="pill-dot"></span>${esc(t('auth.signedIn'))} · @${esc(currentUser.login)}</span>
+              </div>
+              <h1>${esc(t('admin.forbiddenTitle'))}</h1>
+              <p>${esc(t('admin.forbiddenDesc', { login: currentUser.login }))}</p>
+              <a class="btn btn-secondary" href="/dashboard/">${esc(t('admin.backDashboard'))}</a>
+            `;
+          } else {
+            errCard.innerHTML = `
+              <div style="margin-bottom: 12px;">
+                <span class="pill neutral"><span class="pill-dot"></span>${esc(t('auth.signedOut'))}</span>
+              </div>
+              <h1>${esc(t('login.title'))}</h1>
+              <p>${esc(adminErrMsg || t('admin.authRequired'))}</p>
+              <a class="btn btn-primary" href="/api/auth/login">${esc(t('dashboard.authBtn'))}</a>
+            `;
+          }
         }
         if (content) content.style.display = 'none';
         return;
@@ -300,7 +320,11 @@ import Layout from '../layouts/Layout.astro';
     }
 
     async function loadAdmin() {
-      const res = await fetch('/api/v1/admin/overview');
+      const [meData, res] = await Promise.all([
+        fetchMe(),
+        fetch('/api/v1/admin/overview'),
+      ]);
+      currentUser = meData?.user || null;
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         adminData = null;

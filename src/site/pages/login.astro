@@ -3,7 +3,10 @@ import Layout from '../layouts/Layout.astro';
 ---
 <Layout title="登录" titleKey="login.pageTitle" activeNav="login">
   <div class="center-wrap">
-    <div class="center-card">
+    <div id="login-guest" class="center-card">
+      <div style="margin-bottom: 12px;">
+        <span class="pill neutral"><span class="pill-dot"></span><span data-i18n="auth.signedOut">未登录</span></span>
+      </div>
       <h1 data-i18n="login.title">使用 GitHub 登录</h1>
       <p data-i18n="login.desc">
         通过 GitHub OAuth 认证身份后，可认领你具有 admin 或 maintain 权限的软件包，并自助签发 API Key 触发构建。
@@ -17,5 +20,79 @@ import Layout from '../layouts/Layout.astro';
         通过 GitHub 登录
       </a>
     </div>
+
+    <div id="login-signed-in" class="center-card" style="display: none;">
+      <div style="margin-bottom: 12px;">
+        <span class="pill ok"><span class="pill-dot"></span><span data-i18n="auth.signedIn">已登录</span></span>
+      </div>
+      <h1 data-i18n="login.alreadyTitle">已登录 GitHub 账号</h1>
+      <p data-i18n="login.alreadyDesc">
+        你当前已通过 GitHub 登录，可直接前往控制台管理项目、API 密钥与构建任务。
+      </p>
+      <div id="login-account-box" class="auth-card-account"></div>
+      <div class="toolbar-row" style="gap: 10px;">
+        <a class="btn btn-primary" href="/dashboard/" style="flex: 1; padding: 9px 14px;" data-i18n="login.goDashboard">
+          前往控制台
+        </a>
+        <button id="login-logout-btn" type="button" class="btn btn-secondary" style="padding: 9px 14px;" data-i18n="login.signOut">
+          退出登录
+        </button>
+      </div>
+    </div>
   </div>
+
+  <script>
+    import { t } from '../lib/i18n.js';
+    import { fetchMe, logout } from '../lib/auth.js';
+
+    function esc(s) {
+      return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    let currentUser = null;
+
+    function renderAccount() {
+      const guestCard = document.getElementById('login-guest');
+      const signedInCard = document.getElementById('login-signed-in');
+      const box = document.getElementById('login-account-box');
+      if (!currentUser) {
+        if (guestCard) guestCard.style.display = 'block';
+        if (signedInCard) signedInCard.style.display = 'none';
+        return;
+      }
+      if (guestCard) guestCard.style.display = 'none';
+      if (signedInCard) signedInCard.style.display = 'block';
+      if (box) {
+        const avatarHtml = currentUser.avatar_url
+          ? `<img class="auth-card-avatar" src="${esc(currentUser.avatar_url)}" alt="" width="36" height="36" />`
+          : '';
+        const roleHtml = currentUser.is_admin
+          ? `<span class="auth-role">${esc(t('auth.adminBadge'))}</span>`
+          : '';
+        box.innerHTML = `
+          ${avatarHtml}
+          <div class="auth-card-meta">
+            <div class="auth-card-login">
+              <span>@${esc(currentUser.login)}</span>
+              ${roleHtml}
+            </div>
+            <span class="mono-muted">GitHub OAuth</span>
+          </div>
+        `;
+      }
+    }
+
+    document.getElementById('login-logout-btn')?.addEventListener('click', () => {
+      logout();
+    });
+
+    window.addEventListener('pd:langchange', () => {
+      renderAccount();
+    });
+
+    fetchMe().then((me) => {
+      currentUser = me?.user || null;
+      renderAccount();
+    });
+  </script>
 </Layout>
