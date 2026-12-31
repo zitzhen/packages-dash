@@ -113,6 +113,25 @@ import Layout from '../layouts/Layout.astro';
 
     let adminData = null;
     let adminErrMsg = null;
+    const expandedAuditIds = new Set();
+
+    function formatAuditDetail(raw) {
+      if (raw == null || raw === '') return '';
+      if (typeof raw === 'object') {
+        try {
+          return JSON.stringify(raw, null, 2);
+        } catch {
+          return String(raw);
+        }
+      }
+      const str = String(raw).trim();
+      if (!str) return '';
+      try {
+        return JSON.stringify(JSON.parse(str), null, 2);
+      } catch {
+        return str;
+      }
+    }
 
     function renderAdmin() {
       const errPanel = document.getElementById('admin-error');
@@ -188,17 +207,95 @@ import Layout from '../layouts/Layout.astro';
       const aBody = document.getElementById('admin-audit');
       const audit = adminData.audit_log || [];
       if (aBody) {
+        const detailMap = new Map();
         aBody.innerHTML = audit.length
-          ? audit.map((a) => `
-              <tr>
-                <td class="mono-muted">${esc(new Date(a.at * 1000).toISOString())}</td>
-                <td>${esc(a.actor)}</td>
-                <td><code>${esc(a.action)}</code></td>
-                <td><code>${esc(a.target)}</code></td>
-                <td class="mono-muted" style="word-break: break-all;">${esc(a.detail || '-')}</td>
-              </tr>
-            `).join('')
+          ? audit.map((a, idx) => {
+              const rowKey = String(a.id || idx);
+              const formatted = formatAuditDetail(a.detail);
+              const hasDetail = Boolean(formatted);
+              const isOpen = hasDetail && expandedAuditIds.has(rowKey);
+              if (hasDetail) detailMap.set(rowKey, formatted);
+
+              const detailCell = hasDetail
+                ? `<button
+                    type="button"
+                    class="btn btn-secondary btn-sm audit-detail-toggle${isOpen ? ' is-open' : ''}"
+                    data-audit-toggle="${esc(rowKey)}"
+                    aria-expanded="${isOpen ? 'true' : 'false'}"
+                    aria-controls="audit-detail-${esc(rowKey)}"
+                  >
+                    <span class="audit-toggle-label">${esc(isOpen ? t('admin.detailHide') : t('admin.detailShow'))}</span>
+                    <svg class="audit-chevron" viewBox="0 0 16 16" aria-hidden="true">
+                      <path d="M4 6l4 4 4-4" />
+                    </svg>
+                  </button>`
+                : '<span class="mono-muted">-</span>';
+
+              const detailRow = hasDetail
+                ? `<tr id="audit-detail-${esc(rowKey)}" class="audit-detail-row" data-audit-row="${esc(rowKey)}"${isOpen ? '' : ' hidden'}>
+                    <td colspan="5">
+                      <div class="audit-detail-box">
+                        <div class="audit-detail-head">
+                          <span class="mono-muted">${esc(a.action)} · ${esc(a.target)}</span>
+                          <button type="button" class="btn btn-secondary btn-sm audit-detail-copy" data-audit-copy="${esc(rowKey)}">${esc(t('admin.copyDetail'))}</button>
+                        </div>
+                        <pre class="audit-detail-pre">${esc(formatted)}</pre>
+                      </div>
+                    </td>
+                  </tr>`
+                : '';
+
+              return `
+                <tr class="${isOpen ? 'audit-row-open' : ''}" data-audit-main="${esc(rowKey)}">
+                  <td class="mono-muted audit-time">${esc(new Date(a.at * 1000).toISOString())}</td>
+                  <td>${esc(a.actor)}</td>
+                  <td><code>${esc(a.action)}</code></td>
+                  <td><code>${esc(a.target)}</code></td>
+                  <td>${detailCell}</td>
+                </tr>
+                ${detailRow}
+              `;
+            }).join('')
           : `<tr><td colspan="5" class="muted">${esc(t('admin.noAudit'))}</td></tr>`;
+
+        aBody.querySelectorAll('[data-audit-toggle]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const key = btn.getAttribute('data-audit-toggle') || '';
+            const detailRow = aBody.querySelector(`[data-audit-row="${CSS.escape(key)}"]`);
+            const mainRow = aBody.querySelector(`[data-audit-main="${CSS.escape(key)}"]`);
+            if (!detailRow) return;
+            const willOpen = detailRow.hasAttribute('hidden');
+            if (willOpen) {
+              expandedAuditIds.add(key);
+              detailRow.removeAttribute('hidden');
+            } else {
+              expandedAuditIds.delete(key);
+              detailRow.setAttribute('hidden', '');
+            }
+            mainRow?.classList.toggle('audit-row-open', willOpen);
+            btn.classList.toggle('is-open', willOpen);
+            btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+            const label = btn.querySelector('.audit-toggle-label');
+            if (label) label.textContent = willOpen ? t('admin.detailHide') : t('admin.detailShow');
+          });
+        });
+
+        aBody.querySelectorAll('[data-audit-copy]').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const key = btn.getAttribute('data-audit-copy') || '';
+            const text = detailMap.get(key) || '';
+            if (!text || !navigator.clipboard) return;
+            try {
+              await navigator.clipboard.writeText(text);
+              btn.textContent = t('admin.copiedDetail');
+              setTimeout(() => {
+                btn.textContent = t('admin.copyDetail');
+              }, 1500);
+            } catch {
+              // ignore clipboard errors
+            }
+          });
+        });
       }
     }
 
